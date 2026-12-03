@@ -1,0 +1,102 @@
+# Jarvis settings. Edit and restart (tray icon > Quit, then run.bat).
+
+[assistant]
+# Say Jarvis, pause for Flow's start sound, then speak your command.
+# Direct voice sends addressed speech turns to OpenAI using the configured API key.
+direct_voice = true
+wispr_flow = true
+name = "Jarvis"
+# Spellings the speech model may produce for the wake word.
+wake_words = ["jarvis", "jervis", "javis", "jarvas", "jarves", "jarvus", "charvis", "travis", "garvis", "jarvies"]
+# false = act on everything it hears (only sensible with a headset in a quiet room)
+require_wake_word = true
+# After a command, keep listening this long without needing "Jarvis" again.
+follow_up_seconds = 8
+# Speak confirmations ("Opening Chrome"). false = act silently.
+speak_confirmations = true
+# "jarvis" = courteous butler manner. "plain" = just the facts.
+persona = "jarvis"
+# How it addresses you: "sir", "ma'am", "boss", your name, or "" for nothing.
+address = "sir"
+
+[audio]
+# "" = Windows default microphone / speakers. Run `run.bat --list-devices` for names or numbers.
+input_device = ""
+output_device = ""
+# Seconds of silence that end a command. Lower = snappier, higher = tolerates pauses.
+end_of_speech_silence = 0.45
+# Only act on the owner's voice: "normal", "strict", "relaxed", or "off". Other people, the TV and
+# Jarvis's own voice are ignored once your voice is learned (Settings, Teach my voice).
+voice_match = "normal"
+# Clean fan, traffic and room noise out of the microphone signal.
+noise_removal = true
+
+[stt]
+# "parakeet" = accurate and fast (default, ~1 GB RAM).
+# "whisper"  = similar accuracy, often better with strong accents, about 3x slower.
+# "moonshine" = tiny and fastest, but mishears short commands.
+# A model that is not downloaded yet is fetched the next time Jarvis starts.
+model = "parakeet"
+threads = 4
+
+[tts]
+enabled = true
+# "indian" = Indian female, natural, takes a second or two to start. "female" = female, instant (American).
+# "ryan" = neutral male, instant. "piper" = British male, instant.
+engine = "piper"
+# For "indian": voice = 31 or 32 (two different female voices). Old list for engine "kokoro": 0 af, 1 bella, 2 nicole, 3 sarah, 4 sky, 5 adam, 6 michael, 7 emma, 8 isabella, 9 george (British), 10 lewis (British)
+voice = 31
+speed = 1.1
+threads = 2
+
+[llm]
+# Optional. Used only when a command is not understood directly.
+# Any OpenAI-compatible local server works: LM Studio (1234), llama.cpp server (8080), Ollama (11434).
+enabled = true
+endpoints = ["http://127.0.0.1:1234/v1", "http://127.0.0.1:8080/v1", "http://127.0.0.1:11434/v1"]
+model = ""          # "" = first model the server reports
+timeout_seconds = 20
+
+[safety]
+# Ask "say confirm" before shutdown / restart and other sensitive actions.
+confirm_sensitive = true
+
+[hotkeys]
+# Ctrl+Alt+J mutes or unmutes the microphone. Ctrl+Alt+Space wakes Jarvis without saying the name.
+enabled = true
+
+[brain]
+# The AI model (OpenAI) that handles anything the built-in commands do not cover ("open a new chat in Claude").
+# The key lives in secrets.json, not here. Set it in Settings.
+enabled = true
+
+[memory]
+# Long-term memory, kept only on this computer in memory.db. "remember that ...", "what do you know about ...".
+enabled = true
+
+[dev]
+# Editor used when you say "open the <name> project" without naming one: vs code, cursor, windsurf, intellij, pycharm.
+editor = "cursor"
+# Extra folders that contain your projects (Projects, source\repos, lookatclay-projects ... are searched already).
+project_roots = []
+
+[editor_chat]
+# Shortcut that opens each editor's AI chat. Change if yours differs.
+vscode = "ctrl+alt+i"
+cursor = "ctrl+l"
+
+[ui]
+# Show the small pill above the taskbar while Jarvis waits. It always appears when Jarvis wakes.
+pill_idle = true
+
+# Spoken nickname -> website. "open mail" opens the URL.
+[sites]
+mail = "https://mail.google.com"
+
+# Spoken nickname -> exact app name as shown in the Start menu.
+[aliases]
+# code = "Visual Studio Code"
+
+# Spoken nickname -> folder path. "open client work"
+[folders]
+# "client work" = "C:/Users/vaibh/Documents/Clients"

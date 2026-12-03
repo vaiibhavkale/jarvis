@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #080b10; --panel: #0f141b; --panel-2: #141b24; --line: #1f2833; --line-2: #2a3644;
+    --text: #e8eef6; --dim: #8d9aab; --faint: #5d6a7b;
+    --accent: #5ad1f5; --accent-ink: #04222c; --good: #5fe0b0; --warn: #f6b545; --bad: #ff7a7a; --violet: #b9a5ff;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, select { font: inherit; color: inherit; }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+  /* ---------- frame */
+  .app { display: grid; grid-template-columns: 216px 1fr; height: 100vh; }
+  .titlebar { position: fixed; inset: 0 0 auto 0; height: 40px; display: flex; justify-content: flex-end; align-items: center; z-index: 30; }
+  .titlebar .drag { position: absolute; inset: 0 96px 0 0; }
+  .winbtn { width: 46px; height: 40px; display: grid; place-items: center; color: var(--dim); position: relative; z-index: 2; }
+  .winbtn:hover { background: rgba(255,255,255,.07); color: var(--text); }
+  .winbtn.close:hover { background: #c42b1c; color: #fff; }
+
+  .side { background: linear-gradient(180deg, #0c1118, #0a0e14); border-right: 1px solid var(--line); padding: 22px 14px 16px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 22px; }
+  .brand .mark { width: 30px; height: 30px; border-radius: 50%; background:
+      radial-gradient(circle, var(--accent) 0 28%, transparent 30%),
+      radial-gradient(circle, transparent 0 46%, rgba(90,209,245,.55) 48% 56%, transparent 58%),
+      radial-gradient(circle, rgba(90,209,245,.16), transparent 72%); }
+  .brand b { font: 600 15px "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: .16em; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 10px; color: var(--dim); text-align: left; }
+  .nav button svg { width: 17px; height: 17px; flex: none; }
+  .nav button:hover { background: rgba(255,255,255,.045); color: var(--text); }
+  .nav button.active { background: rgba(90,209,245,.11); color: var(--accent); }
+  .side .foot { margin-top: auto; display: grid; gap: 10px; }
+  .mic { display: flex; align-items: center; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: left; }
+  .mic:hover { border-color: var(--line-2); }
+  .mic .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 4px rgba(95,224,176,.13); flex: none; }
+  .mic.off .dot { background: var(--bad); box-shadow: 0 0 0 4px rgba(255,122,122,.13); }
+  .mic small { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.2; }
+  .ver { color: var(--faint); font-size: 11.5px; padding: 0 4px; }
+
+  main { position: relative; overflow: hidden; }
+  .view { position: absolute; inset: 40px 0 0 0; padding: 6px 34px 28px; overflow-y: auto; display: none; }
+  .view.active { display: block; animation: rise .22s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .view::-webkit-scrollbar { width: 10px; } .view::-webkit-scrollbar-thumb { background: #1d2631; border-radius: 8px; border: 2px solid var(--bg); }
+  h1.page { font-size: 22px; margin: 4px 0 2px; } p.sub { color: var(--dim); margin-bottom: 20px; }
+
+  /* ---------- home */
+  .hero { display: grid; grid-template-columns: 168px 1fr; gap: 26px; align-items: center; padding: 22px 26px;
+    background: radial-gradient(120% 140% at 0% 0%, rgba(90,209,245,.09), transparent 55%), var(--panel);
+    border: 1px solid var(--line); border-radius: 20px; }
+  .orb { width: 168px; height: 168px; position: relative; display: grid; place-items: center; --c: var(--faint); }
+  .orb[data-state="listening"] { --c: var(--accent); } .orb[data-state="thinking"] { --c: var(--warn); }
+  .orb[data-state="speaking"] { --c: var(--good); } .orb[data-state="dictating"] { --c: var(--violet); }
+  .orb[data-state="muted"] { --c: var(--bad); } .orb[data-state="asleep"] { --c: #6f8296; }
+  .orb .ring { position: absolute; border-radius: 50%; border: 1.5px solid var(--c); opacity: .5; transition: border-color .3s; }
+  .orb .r1 { inset: 6px; border-style: dashed; opacity: .28; animation: spin 26s linear infinite; }
+  .orb .r2 { inset: 24px; border-width: 2px; border-color: transparent; border-top-color: var(--c); border-bottom-color: var(--c); opacity: .7; animation: spin 7s linear infinite reverse; }
+  .orb .r3 { inset: 42px; opacity: .35; }
+  .orb .core { width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff, var(--c) 46%, transparent 72%);
+    box-shadow: 0 0 34px 6px color-mix(in srgb, var(--c) 45%, transparent); transform: scale(var(--s, 1)); transition: transform .09s linear, box-shadow .3s; }
+  .orb[data-state="asleep"] .r2, .orb[data-state="muted"] .r2 { animation-duration: 22s; opacity: .35; }
+  .orb[data-state="thinking"] .r2 { animation-duration: 1.6s; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hero h2 { font-size: 26px; line-height: 1.2; } .hero .state { color: var(--dim); margin: 6px 0 16px; min-height: 21px; }
+  .ask { display: flex; gap: 8px; }
+  .ask input { flex: 1; height: 42px; padding: 0 14px; background: #0a0f15; border: 1px solid var(--line-2); border-radius: 12px; outline: none; user-select: text; }
+  .ask input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(90,209,245,.14); }
+  .ask input::placeholder { color: var(--faint); }
+  .btn { height: 42px; padding: 0 18px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn:hover { filter: brightness(1.08); } .btn:disabled { opacity: .45; cursor: default; filter: none; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line-2); font-weight: 500; }
+  .btn.ghost:hover { background: rgba(255,255,255,.05); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--dim); font-size: 12.5px; }
+  .chip:hover { color: var(--accent); border-color: rgba(90,209,245,.5); background: rgba(90,209,245,.07); }
+
+  .section-title { display: flex; justify-content: space-between; align-items: baseline; margin: 24px 2px 10px; }
+  .section-title h3 { font-size: 13px; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .section-title button { color: var(--faint); font-size: 12.5px; } .section-title button:hover { color: var(--text); }
+  .feed { display: flex; flex-direction: column; gap: 10px; min-height: 120px; }
+  .empty { border: 1px dashed var(--line-2); border-radius: var(--r); padding: 22px; color: var(--dim); text-align: center; }
+  .turn { display: grid; gap: 6px; animation: rise .2s ease both; }
+  .bubble { max-width: 78%; padding: 9px 13px; border-radius: 14px; user-select: text; overflow-wrap: anywhere; }
+  .bubble.you { justify-self: end; background: #18222e; border: 1px solid var(--line-2); border-bottom-right-radius: 5px; }
+  .bubble.j { justify-self: start; background: rgba(90,209,245,.09); border: 1px solid rgba(90,209,245,.22); border-bottom-left-radius: 5px; }
+  .bubble.j.fail { background: rgba(255,122,122,.08); border-color: rgba(255,122,122,.3); }
+  .meta { font-size: 11.5px; color: var(--faint); } .turn .meta.r { justify-self: end; }
+  .did { justify-self: start; font-size: 12px; color: var(--dim); display: flex; gap: 6px; flex-wrap: wrap; }
+  .did span { padding: 2px 9px; border-radius: 999px; background: #121922; border: 1px solid var(--line); }
+  .did span.fail { color: var(--bad); border-color: rgba(255,122,122,.35); }
+
+  /* ---------- commands */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px 12px; }
+  .card h4 { font: 600 14px "Segoe UI Variable Display","Segoe UI",sans-serif; margin-bottom: 8px; display: flex; gap: 9px; align-items: center; }
+  .card h4 svg { width: 16px; height: 16px; color: var(--accent); }
+  .say { display: block; width: 100%; text-align: left; padding: 6px 9px; margin: 0 -9px; border-radius: 8px; color: var(--dim); }
+  .say:hover { background: rgba(90,209,245,.08); color: var(--text); }
+  .say::before { content: "“"; } .say::after { content: "”"; }
+
+  /* ---------- settings */
+  .group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; }
+  .group h4 { font: 600 12px "Segoe UI",sans-serif; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); padding: 14px 18px 4px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .group h4 + .row { border-top: 0; }
+  .row .l b { display: block; font-weight: 500; } .row .l small { color: var(--dim); font-size: 12.5px; }
+  .row input[type=text], .row select { height: 36px; min-width: 250px; max-width: 300px; padding: 0 11px; background: #0a0f15; border: 1px solid var(--line-2); border-radius: 10px; outline: none; }
+  .row select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px; background-size: 5px 5px; background-repeat: no-repeat; }
+  .row input:focus, .row select:focus { border-color: var(--accent); }
+  .row input[type=range] { width: 190px; accent-color: var(--accent); }
+  .switch { width: 42px; height: 24px; border-radius: 999px; background: #26313e; position: relative; flex: none; transition: background .16s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #c9d3df; transition: transform .16s, background .16s; }
+  .switch[aria-checked="true"] { background: var(--accent); } .switch[aria-checked="true"]::after { transform: translateX(18px); background: #04222c; }
+  .savebar { position: sticky; bottom: -28px; margin: 0 -34px -28px; padding: 14px 34px; display: flex; justify-content: flex-end; gap: 10px; align-items: center;
+    background: linear-gradient(180deg, transparent, var(--bg) 38%); }
+  .savebar span { color: var(--dim); margin-right: auto; font-size: 12.5px; }
+
+  /* ---------- help */
+  .tips { display: grid; gap: 10px; margin-bottom: 18px; }
+  .tip { display: grid; grid-template-columns: 30px 1fr; gap: 12px; padding: 13px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+  .tip i { width: 30px; height: 30px; border-radius: 9px; background: rgba(90,209,245,.11); color: var(--accent); display: grid; place-items: center; font-style: normal; font-weight: 600; }
+  .tip b { font-weight: 600; } .tip p { color: var(--dim); }
+  kbd { font: 12px "Cascadia Mono", Consolas, monospace; padding: 2px 6px; border-radius: 6px; background: #17202b; border: 1px solid var(--line-2); color: var(--text); }
+  .links { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* ---------- onboarding */
+  .onb { position: fixed; inset: 0; z-index: 20; background: radial-gradient(90% 70% at 50% 0%, #101a26, var(--bg) 70%); display: none; grid-template-rows: 1fr auto; }
+  .onb.active { display: grid; }
+  .stage { display: grid; place-items: center; padding: 56px 40px 10px; }
+  .step { width: min(560px, 100%); display: none; text-align: center; }
+  .step.active { display: block; animation: rise .28s ease both; }
+  .step h1 { font-size: 30px; line-height: 1.15; margin: 18px 0 10px; } .step p.lead { color: var(--dim); font-size: 15px; margin: 0 auto 22px; max-width: 46ch; }
+  .step .orb { margin: 0 auto; width: 132px; height: 132px; } .step .orb .core { width: 44px; height: 44px; }
+  .step .orb .r2 { inset: 18px; } .step .orb .r3 { inset: 32px; }
+  .facts { display: grid; gap: 10px; text-align: left; margin: 0 auto 6px; max-width: 470px; }
+  .fact { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; }
+  .fact svg { width: 20px; height: 20px; color: var(--accent); margin-top: 2px; } .fact b { font-weight: 600; } .fact span { color: var(--dim); }
+  .progress { height: 10px; border-radius: 999px; background: #151d27; overflow: hidden; margin: 26px 0 12px; border: 1px solid var(--line); }
+  .progress i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #2aa9d6, var(--accent)); transition: width .25s ease; }
+  .pct { font: 600 44px "Segoe UI Variable Display","Segoe UI",sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .note { color: var(--dim); min-height: 21px; } .note.bad { color: var(--bad); } .note.good { color: var(--good); }
+  .field { text-align: left; margin: 0 auto; max-width: 470px; }
+  .field label { display: block; color: var(--dim); font-size: 12.5px; margin-bottom: 6px; }
+  .field select { width: 100%; height: 42px; padding: 0 12px; background: #0a0f15; border: 1px solid var(--line-2); border-radius: 12px; outline: none; }
+  .meter { position: relative; height: 16px; border-radius: 999px; background: #151d27; border: 1px solid var(--line); margin: 22px 0 10px; overflow: hidden; }
+  .meter .zone { position: absolute; left: 22%; right: 12%; top: 0; bottom: 0; background: rgba(95,224,176,.13); border-inline: 1px solid rgba(95,224,176,.35); }
+  .meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: var(--accent); transition: width .08s linear; }
+  .prompt { font: 600 24px/1.25 "Segoe UI Variable Display","Segoe UI",sans-serif; color: var(--accent); margin: 8px 0 18px; min-height: 60px; text-wrap: balance; }
+  .heard { color: var(--text); min-height: 22px; user-select: text; } .hint { min-height: 42px; margin-top: 6px; color: var(--dim); }
+  .hint.bad { color: var(--warn); } .hint.good { color: var(--good); }
+  .ticks { display: flex; gap: 8px; justify-content: center; margin-top: 16px; }
+  .ticks i { width: 34px; height: 5px; border-radius: 3px; background: #1c2531; } .ticks i.done { background: var(--good); } .ticks i.now { background: var(--accent); }
+  .checkline { display: inline-flex; gap: 10px; align-items: center; margin-top: 18px; color: var(--dim); cursor: pointer; }
+  .tries { display: grid; gap: 8px; max-width: 440px; margin: 0 auto; text-align: left; }
+  .tries div { padding: 9px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--dim); }
+  .tries div b { color: var(--text); font-weight: 500; }
+  .onb footer { display: flex; align-items: center; justify-content: space-between; padding: 18px 34px 26px; }
+  .dots { display: flex; gap: 7px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: #233040; } .dots i.on { background: var(--accent); }
+  .onb footer .r { display: flex; gap: 10px; }
+
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); padding: 10px 16px; border-radius: 12px; background: #17202b; border: 1px solid var(--line-2);
+    opacity: 0; transition: all .22s ease; z-index: 50; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <div class="drag pywebview-drag-region"></div>
+  <button class="winbtn" id="w-min" aria-label="Minimize"><svg width="11" height="11" viewBox="0 0 11 11"><path d="M1 5.5h9" stroke="currentColor" stroke-width="1.1"/></svg></button>
+  <button class="winbtn close" id="w-close" aria-label="Close"><svg width="11" height="11" viewBox="0 0 11 11"><path d="M1 1l9 9M10 1l-9 9" stroke="currentColor" stroke-width="1.1"/></svg></button>
+</div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mark"></div><b id="brand">JARVIS</b></div>
+    <nav class="nav" id="nav">
+      <button data-view="home" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v9h14v-9"/></svg>Home</button>
+      <button data-view="commands"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>What to say</button>
+      <button data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Settings</button>
+      <button data-view="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>Help</button>
+    </nav>
+    <div class="foot">
+      <button class="mic" id="mic"><span class="dot"></span><span><b id="mic-title">Microphone on</b><small>Ctrl + Alt + J</small></span></button>
+      <div class="ver" id="ver"></div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- HOME -->
+    <section class="view active" id="view-home">
+      <div class="hero">
+        <div class="orb" id="orb" data-state="asleep"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div>
+        <div>
+          <h2 id="hello">Good evening.</h2>
+          <div class="state" id="state-line">Starting up…</div>
+          <form class="ask" id="ask">
+            <input id="ask-input" type="text" autocomplete="off" spellcheck="false" placeholder="Type a command, or just say “Jarvis”">
+            <button class="btn" type="submit">Send</button>
+          </form>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+      <div class="section-title"><h3>Conversation</h3><button id="clear-feed">Clear</button></div>
+      <div class="feed" id="feed"><div class="empty" id="feed-empty">Nothing yet. Say “<span class="nm">Jarvis</span>, what can you do?”</div></div>
+    </section>
+
+    <!-- COMMANDS -->
+    <section class="view" id="view-commands">
+      <h1 class="page">What to say</h1>
+      <p class="sub">Start with “<span class="nm">Jarvis</span>”. Click any line to try it now. Chain steps with “and”.</p>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings">
+      <h1 class="page">Settings</h1>
+      <p class="sub">Changes take effect after a quick restart.</p>
+      <div class="group"><h4>Listening</h4>
+        <div class="row"><div class="l"><b>Name it answers to</b><small>The word that wakes it up.</small></div><input type="text" id="s-name" maxlength="20"></div>
+        <div class="row"><div class="l"><b>Microphone</b><small>Which microphone to listen on.</small></div><select id="s-mic"></select></div>
+        <div class="row"><div class="l"><b>Hearing</b><small>Switch to “Best with accents” if it often mishears you.</small></div>
+          <select id="s-stt"><option value="parakeet">Fast and accurate</option><option value="whisper">Best with accents (slower)</option><option value="moonshine">Lightest (least accurate)</option></select></div>
+        <div class="row"><div class="l"><b>Keep listening after a command</b><small><span id="s-follow-v">8</span> seconds in which follow-ups need no name.</small></div><input type="range" id="s-follow" min="0" max="20" step="1"></div>
+        <div class="row"><div class="l"><b>Only act after hearing the name</b><small>Turn off only with a headset in a quiet room.</small></div><button class="switch" role="switch" id="s-wake"></button></div>
+        <div class="row"><div class="l"><b>Only my voice</b><small>Ignores other people, the TV and its own voice. <span id="s-vm-state"></span></small></div>
+          <select id="s-vm"><option value="normal">On</option><option value="strict">Strict (noisy home or office)</option><option value="relaxed">Relaxed (if it ignores you)</option><option value="off">Off: anyone can talk to it</option></select></div>
+        <div class="row"><div class="l"><b>Teach my voice</b><small id="s-teach-note">Read five short sentences aloud. Takes half a minute.</small></div>
+          <div style="display:flex;gap:8px"><button class="btn ghost" id="s-teach">Teach</button><button class="btn ghost" id="s-forget">Forget</button></div></div>
+        <div class="row" id="s-teach-box" style="display:none"><div class="l"><b id="s-teach-line"></b><small id="s-teach-step"></small></div></div>
+        <div class="row"><div class="l"><b>Remove background noise</b><small>Cleans fan, traffic and room noise out of the microphone.</small></div><button class="switch" role="switch" id="s-noise"></button></div>
+      </div>
+      <div class="group"><h4>Speaking</h4>
+        <div class="row"><div class="l"><b>Speak replies</b><small>Turn off for a silent assistant.</small></div><button class="switch" role="switch" id="s-tts"></button></div>
+        <div class="row"><div class="l"><b>Say what it is doing</b><small>“Opening Chrome, sir.”</small></div><button class="switch" role="switch" id="s-confirm-say"></button></div>
+        <div class="row"><div class="l"><b>Voice</b><small>The Indian voice sounds most natural but starts a second or two later than the instant ones.</small></div>
+          <select id="s-voice"><option value="indian">Indian female (natural, a moment to start)</option><option value="female">Female (instant)</option><option value="ryan">Neutral male (instant)</option><option value="piper">British male (instant)</option></select></div>
+        <div class="row"><div class="l"><b>Manner</b><small>How it talks to you.</small></div>
+          <select id="s-persona"><option value="jarvis">Jarvis: courteous and brief</option><option value="plain">Plain: just the facts</option></select></div>
+        <div class="row"><div class="l"><b>It calls you</b><small>“sir”, “ma'am”, “boss”, your name. Leave empty for nothing.</small></div><input type="text" id="s-address" maxlength="20"></div>
+      </div>
+      <div class="group"><h4>Intelligence</h4>
+        <div class="row"><div class="l"><b>Think with an AI model</b><small>Handles anything the built-in commands do not cover, like “open a new chat in Claude”, and answers questions. <span id="s-brain-state"></span></small></div><button class="switch" role="switch" id="s-brain"></button></div>
+        <div class="row"><div class="l"><b>OpenAI API key</b><small>Costs a fraction of a cent per command. The words of your command, the names of on-screen buttons and pages it reads are sent to OpenAI; direct voice mode also sends command audio for transcription. Set a monthly spending limit in your OpenAI account.</small></div><input type="text" id="s-okey" autocomplete="off" spellcheck="false" placeholder="Paste a key to replace the saved one" style="-webkit-text-security: disc"></div>
+      </div>
+      <div class="group"><h4>Behaviour</h4>
+        <div class="row"><div class="l"><b>Show the pill when idle</b><small>A small bar above the taskbar. It always appears when Jarvis wakes.</small></div><button class="switch" role="switch" id="s-pill"></button></div>
+        <div class="row"><div class="l"><b>Ask before shutting down or restarting</b><small>Needs a spoken “confirm”.</small></div><button class="switch" role="switch" id="s-safe"></button></div>
+        <div class="row"><div class="l"><b>Use a local AI model for open requests</b><small>Needs LM Studio, llama.cpp or Ollama running on this PC. <span id="s-llm-state"></span></small></div><button class="switch" role="switch" id="s-llm"></button></div>
+        <div class="row"><div class="l"><b>Start when Windows starts</b><small>Runs quietly in the background.</small></div><button class="switch" role="switch" id="s-auto"></button></div>
+      </div>
+      <div class="savebar"><span id="save-note"></span><button class="btn ghost" id="s-setup">Run setup again</button><button class="btn" id="s-save">Save and restart</button></div>
+    </section>
+
+    <!-- HELP -->
+    <section class="view" id="view-help">
+      <h1 class="page">Help</h1>
+      <p class="sub">The short version.</p>
+      <div class="tips">
+        <div class="tip"><i>1</i><div><b>Say the name, then the command.</b><p>“<span class="nm">Jarvis</span>, open Chrome.” Or say “<span class="nm">Jarvis</span>”, wait for the answer, then speak.</p></div></div>
+        <div class="tip"><i>2</i><div><b>Keep talking.</b><p>After a command it listens for a few more seconds, so follow-ups like “scroll down” need no name.</p></div></div>
+        <div class="tip"><i>3</i><div><b>It works on what you are looking at.</b><p>“Search Karthik” searches inside WhatsApp when WhatsApp is in front. “Click Save” and “read this” use the current window.</p></div></div>
+        <div class="tip"><i>4</i><div><b>Nothing is sent without you.</b><p>Messages are typed and wait for “send it”. Shutdown and restart ask for “confirm”.</p></div></div>
+        <div class="tip"><i>5</i><div><b>It lives in the background.</b><p>Closing this window keeps it running. Find it in the tray, next to the clock. <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>J</kbd> switches the microphone off and on; <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> wakes it.</p></div></div>
+        <div class="tip"><i>6</i><div><b>Private.</b><p>Your voice is recognised on this computer. No audio is saved or sent anywhere.</p></div></div>
+      </div>
+      <div class="links">
+        <button class="btn ghost" data-open="manual">Open the manual</button>
+        <button class="btn ghost" data-open="logs">Open logs folder</button>
+        <button class="btn ghost" data-open="config">Edit config file</button>
+        <button class="btn ghost" id="quit">Quit <span class="nm">Jarvis</span></button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ONBOARDING -->
+<div class="onb" id="onb">
+  <div class="stage">
+    <div class="step" data-step="welcome">
+      <div class="orb" data-state="listening"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div>
+      <h1>Meet <span class="nm">Jarvis</span></h1>
+      <p class="lead">Talk to your computer. It opens apps, finds chats, searches, types, clicks what you name and reads the screen.</p>
+      <div class="facts">
+        <div class="fact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><div><b>Private.</b> <span>Your voice is recognised on this computer and never leaves it.</span></div></div>
+        <div class="fact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><div><b>You stay in charge.</b> <span>It acts only after its name and never sends a message until you say so.</span></div></div>
+        <div class="fact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><div><b>Three minutes.</b> <span>A one-time download, a microphone check and a quick voice test.</span></div></div>
+      </div>
+    </div>
+
+    <div class="step" data-step="download">
+      <div class="pct" id="dl-pct">0%</div>
+      <h1 id="dl-title">Getting <span class="nm">Jarvis</span> ready</h1>
+      <p class="lead" id="dl-lead">A one-time download of the voice components, stored on this computer. After this it works without internet.</p>
+      <div class="progress"><i id="dl-bar"></i></div>
+      <div class="note" id="dl-note"></div>
+    </div>
+
+    <div class="step" data-step="mic">
+      <h1>Check your microphone</h1>
+      <p class="lead">Pick the microphone you will talk into and say a few words. The bar should reach the green zone.</p>
+      <div class="field"><label for="ob-mic">Microphone</label><select id="ob-mic"></select>
+        <div class="meter"><div class="zone"></div><i id="ob-level"></i></div>
+        <div class="note" id="ob-mic-note">Say something…</div>
+      </div>
+    </div>
+
+    <div class="step" data-step="trial">
+      <h1>Say it out loud</h1>
+      <p class="lead">Speak the line below the way you normally talk. Nothing is actually opened during this test.</p>
+      <div class="prompt" id="tr-prompt">Getting ready…</div>
+      <div class="heard" id="tr-heard"></div>
+      <div class="hint" id="tr-hint"></div>
+      <div class="ticks" id="tr-ticks"><i></i><i></i><i></i></div>
+    </div>
+
+    <div class="step" data-step="done">
+      <div class="orb" data-state="speaking"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div>
+      <h1>You're all set</h1>
+      <p class="lead"><span class="nm">Jarvis</span> waits quietly in the background. Say its name and a pill appears above the taskbar.</p>
+      <div class="tries">
+        <div>“<b><span class="nm">Jarvis</span>, open Chrome and Notepad</b>”</div>
+        <div>“<b><span class="nm">Jarvis</span>, open WhatsApp and search Karthik</b>”</div>
+        <div>“<b><span class="nm">Jarvis</span>, status report</b>”</div>
+      </div>
+      <label class="checkline"><button class="switch" role="switch" id="ob-auto" aria-checked="true"></button>Start <span class="nm">Jarvis</span> when Windows starts</label>
+    </div>
+  </div>
+  <footer>
+    <div class="dots" id="ob-dots"></div>
+    <div class="r"><button class="btn ghost" id="ob-back">Back</button><button class="btn" id="ob-next">Get started</button></div>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const ICON = {
+    app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    type: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
+    win: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="11" rx="1.5"/><path d="M8 19h13V9"/></svg>',
+    sys: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></svg>',
+    mem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v16l-6-4-6 4z"/></svg>',
+    talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+  };
+  const CARDS = [
+    ['app', 'Open things', ['open Chrome and Notepad', 'open downloads', 'go to github dot com', 'open YouTube in Chrome']],
+    ['chat', 'Chats and messages', ['open WhatsApp and search Karthik', "open Rahul's chat in WhatsApp", "message Mom on WhatsApp saying I'll be late", 'tell him I am on my way', 'send it']],
+    ['search', 'Search', ['search for mechanical keyboards', 'open YouTube and search for lo-fi', 'search this in Chrome', 'play Coldplay on Spotify', 'what is the tallest building in the world']],
+    ['eye', 'What is on screen', ['click Save', 'click search and type hello', 'read this', 'what window is this', 'take a screenshot']],
+    ['type', 'Type and edit', ['type hello world', 'start dictation', 'copy that', 'paste', 'undo', 'press control shift T']],
+    ['win', 'Windows', ['switch to VS Code', 'close this', 'minimize it', 'snap this to the left', "what's open"]],
+    ['code', 'Coding', ['open the hands free assistant project in Cursor', 'open a new chat', 'ask Copilot to explain this file', 'what changed', 'commit with message fix login', 'push it']],
+    ['mem', 'Memory and reading', ['remember that Papa is saved as Papa Ji on WhatsApp', 'what do you know about Papa', "what's the latest amount on my dashboard", 'continue', 'forget my dashboard']],
+    ['sys', 'This computer', ['status report', "what's my battery", 'volume up', 'set the volume to 40 percent', 'mute', 'lock the computer']],
+    ['talk', 'Conversation', ['good morning', 'what time is it', "what's the weather", 'set a timer for five minutes', 'tell me a joke', 'thank you', 'go to sleep']],
+  ];
+  const CHIPS = ['Status report', 'What can you do?', "What's on my screen?", 'Take a screenshot', 'Open Chrome'];
+  const STATE_LINE = {
+    asleep: (n) => `Waiting for “${n}”. Running quietly in the background.`,
+    listening: () => 'Listening. Go ahead.', thinking: () => 'Working on it…', speaking: () => 'Speaking.',
+    dictating: () => 'Dictating. Everything you say is typed. Say “stop dictation” to finish.',
+    muted: () => 'Microphone is off. It hears nothing until you turn it back on.',
+  };
+
+  let info = { name: 'Jarvis', address: 'sir', settings: {}, devices: [], state: 'asleep' };
+  let ready = false, turn = null, level = 0;
+
+  // ------------------------------------------------------------ bridge
+  let api = null;
+  function call(method, ...args) {
+    if (!api || !api[method]) return Promise.resolve(null);
+    try { return Promise.resolve(api[method](...args)); } catch (e) { console.error(e); return Promise.resolve(null); }
+  }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
+  function setNames() { document.querySelectorAll('.nm').forEach((e) => e.textContent = info.name); $('brand').textContent = info.name.toUpperCase(); document.title = info.name; }
+  function partOfDay() { const h = new Date().getHours(); return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'; }
+
+  // ------------------------------------------------------------- views
+  function show(view) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
+    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  }
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.view); });
+  $('w-min').onclick = () => call('minimize_window');
+  $('w-close').onclick = () => call('hide_window');
+  $('quit').onclick = () => call('quit_app');
+  document.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => call('open_item', b.dataset.open));
+
+  function setState(s) {
+    info.state = s;
+    document.querySelectorAll('#orb').forEach((o) => o.dataset.state = s);
+    $('state-line').textContent = ready || s !== 'asleep' ? STATE_LINE[s] ? STATE_LINE[s](info.name) : '' : 'Starting up…';
+    $('mic').classList.toggle('off', s === 'muted');
+    $('mic-title').textContent = s === 'muted' ? 'Microphone off' : 'Microphone on';
+  }
+  $('mic').onclick = () => call('toggle_mute');
+
+  // ------------------------------------------------------------- feed
+  const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function newTurn(text) {
+    $('feed-empty')?.remove();
+    turn = el('div', 'turn');
+    if (text) { turn.append(el('div', 'bubble you', text), el('div', 'meta r', time())); }
+    $('feed').prepend(turn);
+    while ($('feed').children.length > 60) $('feed').lastChild.remove();
+    return turn;
+  }
+  function addReply(text, fail) { if (!turn) newTurn(''); turn.append(el('div', 'bubble j' + (fail ? ' fail' : ''), text)); }
+  function addAction(e) {
+    if (!turn) newTurn('');
+    let row = turn.querySelector('.did'); if (!row) { row = el('div', 'did'); turn.append(row); }
+    row.append(el('span', e.ok ? '' : 'fail', (e.ok ? '' : 'Failed: ') + e.tool.replace(/_/g, ' ')));
+  }
+  $('clear-feed').onclick = () => { $('feed').innerHTML = '<div class="empty" id="feed-empty">Cleared.</div>'; turn = null; };
+
+  function run(text) { text = (text || '').trim(); if (!text) return; show('home'); call('run_command', text); }
+  $('ask').addEventListener('submit', (e) => { e.preventDefault(); run($('ask-input').value); $('ask-input').value = ''; });
+  CHIPS.forEach((c) => { const b = el('button', 'chip', c); b.onclick = () => run(c); $('chips').append(b); });
+  CARDS.forEach(([icon, title, lines]) => {
+    const card = el('div', 'card'); const h = el('h4'); h.innerHTML = ICON[icon]; h.append(title); card.append(h);
+    lines.forEach((l) => { const b = el('button', 'say', l); b.onclick = () => run(l); card.append(b); });
+    $('cards').append(card);
+  });
+
+  // ---------------------------------------------------------- settings
+  const SW = { 's-wake': 'require_wake_word', 's-tts': 'tts_enabled', 's-confirm-say': 'speak_confirmations', 's-pill': 'pill_idle', 's-safe': 'confirm_sensitive', 's-llm': 'llm_enabled', 's-auto': 'autostart', 's-brain': 'brain_enabled', 's-noise': 'noise_removal' };
+  document.querySelectorAll('.switch').forEach((s) => s.addEventListener('click', (e) => { e.preventDefault(); s.setAttribute('aria-checked', s.getAttribute('aria-checked') === 'true' ? 'false' : 'true'); }));
+  const sw = (id) => $(id).getAttribute('aria-checked') === 'true';
+  function fillSelect(sel, devices, value) { sel.innerHTML = ''; devices.forEach(([label, v]) => { const o = el('option', '', label); o.value = v; sel.append(o); }); sel.value = value; if (sel.selectedIndex < 0) sel.selectedIndex = 0; }
+  function loadSettings() {
+    const s = info.settings;
+    $('s-name').value = info.name; $('s-address').value = info.address ?? '';
+    fillSelect($('s-mic'), info.devices, s.input_device || '');
+    $('s-stt').value = s.stt_model || 'parakeet'; $('s-voice').value = s.tts_engine || 'indian'; if ($('s-voice').selectedIndex < 0) $('s-voice').value = 'indian'; $('s-vm').value = s.voice_match || 'normal'; $('s-persona').value = s.persona || 'jarvis';
+    $('s-follow').value = s.follow_up_seconds ?? 8; $('s-follow-v').textContent = $('s-follow').value;
+    for (const [id, key] of Object.entries(SW)) $(id).setAttribute('aria-checked', String(!!s[key]));
+    $('s-llm-state').textContent = info.llm ? 'Connected: ' + info.llm + '.' : 'None found right now.';
+    const b = info.brain || {};
+    $('s-brain-state').textContent = b.has_openai ? 'OpenAI key saved.' : 'No OpenAI key yet.';
+    $('s-okey').placeholder = b.has_openai ? 'Paste a key to replace the saved one' : 'Paste your key here';
+    voiceState(info.voice);
+  }
+  $('s-follow').oninput = () => $('s-follow-v').textContent = $('s-follow').value;
+  $('s-save').onclick = () => {
+    const out = { name: $('s-name').value.trim() || 'Jarvis', address: $('s-address').value.trim(), input_device: $('s-mic').value, stt_model: $('s-stt').value,
+      tts_engine: $('s-voice').value, persona: $('s-persona').value, follow_up_seconds: +$('s-follow').value };
+    for (const [id, key] of Object.entries(SW)) out[key] = sw(id);
+    out.voice_match = $('s-vm').value; out.openai_key = $('s-okey').value.trim();
+    $('save-note').textContent = 'Saving and restarting…'; $('s-save').disabled = true;
+    call('save_settings', out);
+  };
+  $('s-setup').onclick = () => call('rerun_setup');
+  // Teach my voice: five sentences, read one at a time; each phrase heard is a lesson.
+  const TEACH = ['Jarvis, open my email and find the latest invoice.', 'Please remind me to call the bank at four o\u2019clock.',
+    'Open the project in Cursor and start a new chat.', 'What is the weather going to be like this evening?', 'Search the web for the best noise cancelling headphones.'];
+  let teachAt = -1;
+  function voiceState(v) {
+    if (!v) { $('s-vm-state').textContent = 'Starts when the voice models are ready.'; return; }
+    $('s-vm-state').textContent = v.level === 'off' ? '' : v.enrolled ? `Knows your voice (${v.phrases} phrases).` :
+      v.learning ? `Learning your voice from your commands (${v.learning} of 5).` : 'Not learned yet: press Teach, or it learns from your first “Jarvis, …” commands.';
+  }
+  function teachShow() {
+    if (teachAt < 0 || teachAt >= TEACH.length) { $('s-teach-box').style.display = 'none'; return; }
+    $('s-teach-box').style.display = ''; $('s-teach-line').textContent = '\u201c' + TEACH[teachAt] + '\u201d';
+    $('s-teach-step').textContent = `Sentence ${teachAt + 1} of ${TEACH.length}. Read it aloud at your normal voice.`;
+  }
+  $('s-teach').onclick = async () => {
+    const r = await call('voice_teach', TEACH.length);
+    if (!r || r.error) { $('s-teach-note').textContent = (r && r.error) || 'Voice matching is not running yet.'; return; }
+    teachAt = 0; teachShow(); $('s-teach-note').textContent = 'Listening for your sentences…';
+  };
+  $('s-forget').onclick = async () => { const r = await call('voice_forget'); voiceState(r); $('s-teach-note').textContent = 'Forgotten. It will learn your voice again.'; };
+
+  // -------------------------------------------------------- onboarding
+  const STEPS = ['welcome', 'download', 'mic', 'trial', 'done'];
+  let step = 0, steps = STEPS, dl = { state: 'idle' }, micPeak = 0, trialDone = false;
+  function onbShow(i) {
+    step = i; const name = steps[i];
+    document.querySelectorAll('.step').forEach((s) => s.classList.toggle('active', s.dataset.step === name));
+    $('ob-dots').innerHTML = steps.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
+    $('ob-back').style.visibility = i > 0 && name !== 'download' ? 'visible' : 'hidden';
+    const next = $('ob-next'); next.disabled = false;
+    next.textContent = { welcome: 'Get started', download: 'Continue', mic: 'Continue', trial: 'Skip', done: 'Start ' + info.name }[name];
+    if (name === 'download') startDownload(); else if (dl.state === 'running') next.disabled = true;
+    if (name === 'mic') { micPeak = 0; fillSelect($('ob-mic'), info.devices, info.settings.input_device || ''); call('mic_open', $('ob-mic').value); }
+    if (name === 'trial') { trialDone = false; $('tr-prompt').textContent = 'Getting ready…'; $('tr-heard').textContent = ''; $('tr-hint').textContent = ''; setTicks(0); call('trial_start'); }
+    if (name !== 'mic' && name !== 'trial') call('mic_close');
+    if (name !== 'trial') call('trial_stop');
+  }
+  function startDownload() {
+    const next = $('ob-next');
+    if (!info.needs_download || dl.state === 'done') { setDl(100, 'Everything is ready.', 'good'); next.disabled = false; return; }
+    if (dl.state === 'running') { next.disabled = true; return; }
+    dl.state = 'running'; next.disabled = true; setDl(0, `About ${info.download_mb} MB. Keep this window open.`);
+    call('start_download');
+  }
+  function setDl(pct, note, cls) { $('dl-pct').textContent = Math.round(pct) + '%'; $('dl-bar').style.width = pct + '%'; const n = $('dl-note'); n.textContent = note || ''; n.className = 'note ' + (cls || ''); }
+  function setTicks(done) { [...$('tr-ticks').children].forEach((t, k) => t.className = k < done ? 'done' : k === done ? 'now' : ''); }
+  $('ob-mic').onchange = () => { micPeak = 0; call('mic_open', $('ob-mic').value); };
+  $('ob-back').onclick = () => { if (step > 0) onbShow(step - 1); };
+  $('ob-next').onclick = () => {
+    if (steps[step] === 'done') { $('ob-next').disabled = true; call('finish_onboarding', sw('ob-auto')); return; }
+    onbShow(step + 1);
+  };
+
+  // ------------------------------------------------------------ events
+  window.jarvisEvent = (e) => {
+    switch (e.event) {
+      case 'state': setState(e.state); break;
+      case 'ready': ready = true; setState(info.state); break;
+      case 'level': level = e.level || 0;
+        if (steps[step] === 'mic' && $('onb').classList.contains('active')) {
+          micPeak = Math.max(micPeak, level); $('ob-level').style.width = Math.min(100, level * 160) + '%';
+          const n = $('ob-mic-note');
+          if (e.error) { n.textContent = 'This microphone could not be opened. Pick another one.'; n.className = 'note bad'; }
+          else if (micPeak < 0.03) { n.textContent = 'Say something. If the bar barely moves, pick another microphone or raise its level in Windows sound settings.'; n.className = 'note'; }
+          else if (micPeak > 0.98) { n.textContent = 'Too loud. Lower the microphone level in Windows sound settings.'; n.className = 'note bad'; }
+          else { n.textContent = 'That level works.'; n.className = 'note good'; }
+        } break;
+      case 'heard': if (e.accepted) newTurn(e.text); break;
+      case 'reply': addReply(e.text, false); break;
+      case 'action': addAction(e); break;
+      case 'partial': $('state-line').textContent = '\u201c' + e.text + '\u2026\u201d'; break;
+      case 'status': if (!ready) $('state-line').textContent = e.text; break;
+      case 'brain': if (!e.ok && e.detail) { addReply('AI model error: ' + e.detail, true); }
+        $('s-brain-state').textContent = e.ok ? 'Last answered by ' + e.model + '.' : ({ 'key-rejected': 'The key was rejected.', 'rate-limited': 'Rate limit reached; try again in a minute.', 'offline': 'No internet connection.' }[e.reason] || 'Not reachable right now.'); break;
+      case 'voice': voiceState(e);
+        if (teachAt >= 0) {
+          if (e.took) teachAt++; else $('s-teach-step').textContent = 'That was too short. Please read the whole sentence.';
+          if (!e.enrolling) { teachAt = -1; $('s-teach-note').textContent = 'Done. Jarvis now knows your voice.'; }
+          teachShow();
+        } break;
+      case 'llm': info.llm = e.model; $('s-llm-state').textContent = e.model ? 'Connected: ' + e.model + '.' : 'None found right now.'; break;
+      case 'download':
+        if (e.phase === 'error') { dl.state = 'idle'; setDl(e.percent || 0, 'Download failed. Check the internet connection.', 'bad'); const n = $('ob-next'); n.disabled = false; n.textContent = 'Try again'; n.onclick = () => { n.onclick = nextDefault; startDownload(); n.textContent = 'Continue'; }; }
+        else if (e.phase === 'done') { dl.state = 'done'; info.needs_download = false; setDl(100, 'Done. Everything is on this computer now.', 'good'); $('ob-next').disabled = false; if (steps.length === 1) call('finish_onboarding', null); }
+        else setDl(e.percent, e.phase === 'unpacking' ? 'Almost there. Setting things up…' : `${e.done_mb} of ${e.total_mb} MB`);
+        break;
+      case 'trial':
+        if (e.status === 'ready' || e.status === 'next') { $('tr-prompt').textContent = '“' + e.prompt + '”'; setTicks(e.step); if (e.status === 'ready') $('tr-hint').textContent = 'Listening…'; }
+        if (e.text) $('tr-heard').textContent = 'I heard: “' + e.text + '”';
+        if (e.hint != null) { $('tr-hint').textContent = e.hint; $('tr-hint').className = 'hint ' + (e.good ? 'good' : e.status === 'miss' ? 'bad' : ''); }
+        if (e.status === 'done') { trialDone = true; $('tr-prompt').textContent = 'All three understood.'; setTicks(3); $('ob-next').textContent = 'Continue'; }
+        if (e.status === 'error') { $('tr-prompt').textContent = 'Voice test unavailable'; $('tr-hint').textContent = e.hint || ''; $('ob-next').textContent = 'Continue'; }
+        break;
+      case 'onboarded': $('onb').classList.remove('active'); call('mic_close'); break;
+      case 'toast': toast(e.text); break;
+      case 'show': show(e.view || 'home'); break;
+    }
+  };
+  const nextDefault = $('ob-next').onclick;
+
+  // orb breathes with the microphone
+  (function pulse() { const o = $('orb'); const live = info.state === 'listening' || info.state === 'dictating';
+    o.style.setProperty('--s', (1 + (live ? Math.min(0.5, level * 1.6) : 0)).toFixed(3)); requestAnimationFrame(pulse); })();
+
+  // -------------------------------------------------------------- boot
+  async function boot() {
+    const data = await call('boot_info');
+    if (data) info = Object.assign(info, data);
+    setNames(); loadSettings(); setState(info.state || 'asleep'); ready = !!info.ready;
+    $('hello').textContent = `Good ${partOfDay()}${info.address ? ', ' + info.address : ''}.`;
+    $('ver').textContent = info.version ? 'Version ' + info.version : '';
+    if (!info.onboarded || info.needs_download) {
+      steps = info.onboarded ? ['download'] : STEPS;
+      if (info.onboarded) { $('dl-title').textContent = 'Updating voice components'; }
+      $('onb').classList.add('active'); onbShow(0);
+    }
+  }
+
+  // Preview in a normal browser: app.html?demo=home|commands|settings|help|welcome|download|mic|trial|done
+  const demo = new URLSearchParams(location.search).get('demo');
+  if (demo) {
+    api = {
+      boot_info: () => ({ name: 'Jarvis', address: 'sir', version: '0.3.0', onboarded: !['welcome', 'download', 'mic', 'trial', 'done'].includes(demo), needs_download: demo === 'download', download_mb: 525, ready: true, state: 'asleep', llm: '',
+        devices: [['Windows default microphone', ''], ['Microphone Array (Realtek Audio)', 'a'], ['Headset (WH-1000XM5)', 'b']],
+        settings: { input_device: '', stt_model: 'parakeet', tts_engine: 'piper', persona: 'jarvis', follow_up_seconds: 8, require_wake_word: true, tts_enabled: true, speak_confirmations: true, pill_idle: true, confirm_sensitive: true, llm_enabled: true, autostart: true, brain_enabled: true, voice_match: 'normal', noise_removal: true }, brain: { has_openai: true }, voice: { level: 'normal', enrolled: true, phrases: 6, enrolling: 0, learning: 0 } }),
+      run_command: (t) => { window.jarvisEvent({ event: 'heard', text: t, accepted: true }); setTimeout(() => window.jarvisEvent({ event: 'reply', text: 'Certainly, sir.' }), 300); },
+    };
+    boot().then(() => {
+      const i = STEPS.indexOf(demo);
+      if (i >= 0) { $('onb').classList.add('active'); steps = STEPS; api.start_download = () => {}; onbShow(i);
+        if (demo === 'download') { dl.state = 'running'; setDl(43, '226 of 525 MB'); }
+        if (demo === 'mic') window.jarvisEvent({ event: 'level', level: 0.34 });
+        if (demo === 'trial') { window.jarvisEvent({ event: 'trial', status: 'ready', prompt: 'Jarvis, open Notepad', step: 1 }); window.jarvisEvent({ event: 'trial', status: 'heard', text: 'Jarvis, what time is it?', hint: 'Understood.', good: true }); }
+      } else {
+        show(demo);
+        const E = window.jarvisEvent;
+        E({ event: 'heard', text: 'open Chrome and Notepad', accepted: true }); E({ event: 'action', tool: 'open', ok: true }); E({ event: 'action', tool: 'open', ok: true }); E({ event: 'reply', text: 'Opening Google Chrome and Notepad, sir.' });
+        E({ event: 'heard', text: 'open WhatsApp and search Karthik', accepted: true }); E({ event: 'action', tool: 'app_search', ok: true }); E({ event: 'reply', text: 'Right away, sir.' });
+        E({ event: 'heard', text: 'status report', accepted: true }); E({ event: 'reply', text: 'Battery at 82 percent, charging, processor at 14 percent, memory at 61 percent. All systems nominal.' });
+        E({ event: 'state', state: 'listening' }); level = 0.2;
+      }
+    });
+  } else if (window.pywebview && window.pywebview.api) { api = window.pywebview.api; boot(); }
+  else window.addEventListener('pywebviewready', () => { api = window.pywebview.api; boot(); });
+})();
+</script>
+</body>
+</html>

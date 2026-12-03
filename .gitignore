@@ -1,0 +1,10 @@
+.venv/
+models/
+logs/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+state.json
+secrets.json

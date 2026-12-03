@@ -1,0 +1,25 @@
+# Speech (wake phrase, speech-to-text, voice). Pinned: 2.x removed the built-in phonemizer the voices need.
+sherpa-onnx==1.13.8
+numpy
+sounddevice
+soundfile
+
+# Understanding
+rapidfuzz
+websockets
+
+# Acting on Windows
+pyautogui; sys_platform == "win32"
+pyperclip; sys_platform == "win32"
+psutil; sys_platform == "win32"
+uiautomation; sys_platform == "win32"
+
+# Seeing the screen
+pillow
+rapidocr-onnxruntime
+
+# Tray icon and Windows 11 look for the app window
+pystray
+pywebview
+sv-ttk
+pytest
