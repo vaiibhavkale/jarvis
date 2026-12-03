@@ -27,14 +27,14 @@ def changing():
 
 
 def test_long_task_runs_past_the_old_limit(service):
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     service.script = [call("scroll", direction="down")] * 30 + [say("Found it in the 30th section.")]
     assert brain.run("read the whole report", "now", changing(), lambda: "") == "Found it in the 30th section."
     assert len(service.requests) == 31                       # 30 steps, no "more steps than I allow" stop
 
 
 def test_going_round_in_circles_is_noticed_and_explained(service):
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     same = lambda name, args: 'ok\nScreen now:\n1 Button "Search"'
     service.script = [call("click_item", id=1)] * (1 + brain_module.STALE_STOP) + [
         say("The search button does nothing. Could you click it once?")]
@@ -47,7 +47,7 @@ def test_going_round_in_circles_is_noticed_and_explained(service):
 
 
 def test_old_screens_are_shortened(service):
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     big = itertools.count(1)
     service.script = [call("scroll", direction="down")] * 6 + [say("Done.")]
     brain.run("scroll", "now", lambda n, a: f"screen {next(big)} " + "x" * 3000, lambda: "")
@@ -57,7 +57,7 @@ def test_old_screens_are_shortened(service):
 
 def test_runaway_task_asks_and_carries_on(service, monkeypatch):
     monkeypatch.setattr(brain_module, "RUNAWAY", 5)
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     tool = changing()
     service.script = [call("scroll", direction="down")] * 5
     assert brain.run("read everything", "now", tool, lambda: "").endswith("Shall I carry on?")
@@ -68,7 +68,7 @@ def test_runaway_task_asks_and_carries_on(service, monkeypatch):
 
 
 def test_made_up_figures_are_checked(service):
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     page = lambda n, a: "Billing | Amount due | Rs 4,250 | Due 20 Nov"
     service.script = [call("read_page"), say("The amount due is 5,900 rupees."),
                       say("The amount due is 4,250 rupees, due on 20 November.")]
@@ -78,7 +78,7 @@ def test_made_up_figures_are_checked(service):
 
 
 def test_true_figures_are_not_questioned(service):
-    brain = Brain(Config(openai_key="k"))
+    brain = Brain(Config(openai_key="k", local_brain=False))
     service.script = [call("read_page"), say("The amount due is 4,250 rupees.")]
     brain.run("amount due?", "now", lambda n, a: "Amount due Rs 4,250", lambda: "")
     assert len(service.requests) == 2
@@ -87,7 +87,7 @@ def test_true_figures_are_not_questioned(service):
 @pytest.fixture
 def jarvis(service):
     backend, speaker = DryRunBackend(), Speaker()
-    engine = Engine(Config(openai_key="k", persona="plain"), backend, speaker=speaker, brain=Brain(Config(openai_key="k")))
+    engine = Engine(Config(openai_key="k", persona="plain", local_brain=False), backend, speaker=speaker, brain=Brain(Config(openai_key="k", local_brain=False)))
     return engine, backend, speaker
 
 

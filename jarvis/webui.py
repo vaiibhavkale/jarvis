@@ -57,6 +57,18 @@ def _icon() -> str | None:
     return None
 
 
+
+def _ollama_models(cfg) -> list[str]:
+    """Models to offer in Settings: whatever Ollama has installed, plus the ones chosen now."""
+    from . import ollama
+    have = [m[:-7] if m.endswith(":latest") else m for m in (ollama.installed(timeout=1.5) or [])]
+    chosen = [cfg.talk_model, cfg.agent_model, cfg.deep_model]
+    out = []
+    for m in chosen + list(config.OLLAMA_MODELS) + sorted(have):
+        if m and m not in out and (m in have or m in chosen or not have):
+            out.append(m)
+    return out
+
 class Shell:
     def __init__(self, cfg, engine, bus, runtime, start_hidden: bool) -> None:
         self.cfg, self.engine, self.bus, self.runtime = cfg, engine, bus, runtime
@@ -460,7 +472,9 @@ class Api:
             "ready": s.runtime.parts.get("mic") is not None, "state": s.engine.state,
             "llm": s.engine.router.model if s.engine.router and s.engine.router.base else "",
             "voice": s.runtime.parts["voice"].status() if s.runtime.parts.get("voice") else None,
-            "brain": {"has_openai": bool(cfg.openai_key), "enabled": cfg.brain_enabled,
+            "brain": {"local": cfg.local_brain, "models": _ollama_models(cfg), "selected": cfg.agent_model,
+                      "talk": cfg.talk_model, "agent": cfg.agent_model, "deep": cfg.deep_model,
+                      "has_openai": bool(cfg.openai_key), "enabled": cfg.brain_enabled,
                       "provider": s.engine.brain.provider if s.engine.brain else "",
                       "model": s.engine.brain.model if s.engine.brain else "",
                       "error": s.engine.brain.last_error if s.engine.brain else ""},
@@ -588,7 +602,13 @@ class Api:
         config.set_value("ui", "pill_idle", bool(s.get("pill_idle", True)))
         config.set_value("brain", "enabled", bool(s.get("brain_enabled", True)))
         openai_key = str(s.get("openai_key") or "").strip()
-        if openai_key:
+        if cfg.local_brain:
+            known = set(_ollama_models(cfg))
+            for role in ("talk", "agent", "deep"):
+                chosen = str(s.get(f"{role}_model") or "")
+                if chosen in known:
+                    config.set_value("brain", f"{role}_model", chosen)
+        if openai_key and not cfg.local_brain:
             config.write_key(openai_key)
         if name.lower() not in cfg.wake_words:
             config.set_value("assistant", "wake_words", [name.lower()] + cfg.wake_words)

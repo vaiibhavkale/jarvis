@@ -32,6 +32,14 @@ SECRETS_PATH = DATA_DIR / "secrets.json"      # API keys; never commit or share 
 DEFAULT_WAKE = ["jarvis", "jervis", "javis", "jarvas", "jarves", "jarvus", "charvis", "travis", "garvis", "jarvies"]
 
 
+OLLAMA_BASE = "http://127.0.0.1:11434/v1"
+OLLAMA_MODELS = ("qwen3.5:4b", "gemma4:12b", "qwen3.8:27b")
+# Each local model has a job. talk: the live conversation, where the first word must come fast.
+# agent: desktop tasks (reading the screen, clicking, typing), where tool use must be reliable.
+# deep: "think harder", and the back-up when the others fail.
+ROLE_DEFAULTS = {"talk": "qwen3.5:4b", "agent": "gemma4:12b", "deep": "qwen3.8:27b"}
+
+
 @dataclass
 class Config:
     name: str = "Jarvis"
@@ -41,7 +49,8 @@ class Config:
     direct_voice: bool = False
     wispr_flow: bool = False
     live_preview: bool = True           # show and react to words while they are still being spoken
-    live_seconds: float = 25.0          # with an AI model: how long a conversation stays open between sentences
+    live_seconds: float = 30.0          # with an AI model: how long a conversation stays open between sentences
+    city: str = ""                      # home city, for "what's the weather" without a place
     speak_confirmations: bool = True
     persona: str = "jarvis"            # "jarvis" or "plain"
     address: str = "sir"               # how it addresses you; "" for none
@@ -77,9 +86,15 @@ class Config:
     editor_chat: dict[str, str] = field(default_factory=dict)  # editor -> shortcut that opens its AI chat
 
     brain_enabled: bool = True          # AI model (OpenAI) for requests the fixed commands do not cover
+    local_brain: bool = True
     brain_base: str = ""                # "" = OpenAI; or any OpenAI-compatible endpoint (e.g. your own server)
     brain_model: str = ""               # "" = pick automatically
     brain_timeout: float = 30.0
+    talk_model: str = ROLE_DEFAULTS["talk"]
+    agent_model: str = ROLE_DEFAULTS["agent"]
+    deep_model: str = ROLE_DEFAULTS["deep"]
+    context: int = 16384                # tokens of context each local model gets (Ollama's own setting is ignored)
+    keep_alive: str = "30m"             # how long Ollama keeps a model loaded after its last request
     openai_key: str = ""                # secrets.json or the OPENAI_API_KEY environment variable
 
     sites: dict[str, str] = field(default_factory=dict)
@@ -127,8 +142,9 @@ def migrate() -> None:
 def load(path: Path | None = None) -> Config:
     path = path or CONFIG_PATH
     cfg = Config()
-    cfg.openai_key = read_key()
     if not path.exists():
+        cfg.llm_endpoints = [OLLAMA_BASE]
+        cfg.llm_model = cfg.brain_model = OLLAMA_MODELS[0]
         return cfg
     try:
         with open(path, "rb") as f:
@@ -146,6 +162,7 @@ def load(path: Path | None = None) -> Config:
     cfg.direct_voice = bool(a.get("direct_voice", False))
     cfg.wispr_flow = bool(a.get("wispr_flow", False))
     cfg.live_preview = bool(a.get("live_preview", cfg.live_preview))
+    cfg.city = str(a.get("city", cfg.city))
     cfg.speak_confirmations = a.get("speak_confirmations", cfg.speak_confirmations)
     cfg.persona = str(a.get("persona", cfg.persona)).lower()
     cfg.address = str(a.get("address", cfg.address))
@@ -186,10 +203,27 @@ def load(path: Path | None = None) -> Config:
 
     b = data.get("brain", {})
     cfg.brain_enabled = b.get("enabled", cfg.brain_enabled)
+    cfg.local_brain = b.get("provider", "ollama") == "ollama"
     cfg.brain_base = b.get("base_url", cfg.brain_base)
     cfg.brain_model = b.get("model", cfg.brain_model)
     cfg.brain_timeout = float(b.get("timeout_seconds", cfg.brain_timeout))
-    cfg.openai_key = read_key()
+    cfg.openai_key = "" if cfg.local_brain else read_key()
+
+    legacy = str(b.get("model", "") or "")      # older settings had one model for everything
+    cfg.talk_model = str(b.get("talk_model", "") or ROLE_DEFAULTS["talk"])
+    cfg.agent_model = str(b.get("agent_model", "") or (legacy if legacy and legacy != ROLE_DEFAULTS["talk"]
+                                                          else ROLE_DEFAULTS["agent"]))
+    cfg.deep_model = str(b.get("deep_model", "") or ROLE_DEFAULTS["deep"])
+    try:
+        cfg.context = max(4096, min(131072, int(b.get("context", cfg.context))))
+    except (TypeError, ValueError):
+        pass
+    cfg.keep_alive = str(b.get("keep_alive", cfg.keep_alive))
+
+    if cfg.local_brain:
+        cfg.brain_model = cfg.agent_model
+        cfg.llm_endpoints = [OLLAMA_BASE]
+        cfg.llm_model = cfg.talk_model
 
     cfg.sites = {k.lower(): v for k, v in data.get("sites", {}).items()}
     cfg.aliases = {k.lower(): v for k, v in data.get("aliases", {}).items()}

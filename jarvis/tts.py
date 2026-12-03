@@ -25,7 +25,8 @@ from .models import FEMALE_DIR, KOKORO_DIR, KOKORO_MULTI_DIR, PIPER_DIR, RYAN_DI
 
 log = logging.getLogger("jarvis.tts")
 
-_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_SENTENCE = re.compile(r"(?<=[.!?\u0964])\s+")
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+")
 # Natural places to break a long opening sentence: before these words.
 _BREAK_WORDS = {"and", "but", "so", "because", "which", "who", "from", "with", "for", "in", "on", "at", "to",
@@ -71,7 +72,20 @@ class Speaker:
         self.voice, self.speed, self.device = voice, speed, device
         self._on_state = on_state or (lambda speaking: None)
         self.slow = engine in ("indian", "kokoro")          # these take about as long to make as to play
+        self.language = "en"            # "hi" or "mr": which rules read Devanagari text (set by the engine)
+        self._indian = None             # Kokoro run directly with Indian English pronunciation
+        self._native: dict = {}         # Kokoro through espeak's Hindi / Marathi rules, made when first needed
+        self._threads = threads
         if engine == "indian":
+            try:
+                from .indian_voice import IndianVoice
+                self._indian = IndianVoice(KOKORO_MULTI_DIR, threads=max(threads, min(4, os.cpu_count() or 2)))
+            except Exception:
+                log.exception("Indian English voice unavailable; using the standard pronunciation")
+        if engine == "indian" and self._indian is not None:
+            model = None
+            self.voice = voice if voice in (31, 32, 33, 34) else 31   # 31 hf_alpha, 32 hf_beta, 33 hm_omega, 34 hm_psi
+        elif engine == "indian":
             # Kokoro's Hindi female speaker reading English: an Indian-sounding voice, fully offline.
             d = KOKORO_MULTI_DIR
             model = sherpa_onnx.OfflineTtsModelConfig(
@@ -80,7 +94,7 @@ class Speaker:
                     data_dir=str(d / "espeak-ng-data"), dict_dir=str(d / "dict"),
                     lexicon=f"{d / 'lexicon-us-en.txt'},{d / 'lexicon-zh.txt'}"),
                 num_threads=max(threads, min(4, os.cpu_count() or 2)), provider="cpu")
-            self.voice = voice if voice in (31, 32) else 31      # 31 hf_alpha, 32 hf_beta
+            self.voice = voice if voice in (31, 32, 33, 34) else 31
         elif engine == "kokoro":
             model = sherpa_onnx.OfflineTtsModelConfig(
                 kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
@@ -100,8 +114,9 @@ class Speaker:
                     data_dir=str(folder / "espeak-ng-data")),
                 num_threads=threads, provider="cpu")
             self.voice = 0
-        self._tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model, max_num_sentences=1))
-        self.sample_rate = self._tts.sample_rate
+        self._tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model, max_num_sentences=1)) \
+            if model is not None else None
+        self.sample_rate = self._tts.sample_rate if self._tts is not None else self._indian.sample_rate
 
         self._sd = None
         if playback:
@@ -128,13 +143,39 @@ class Speaker:
     # -- public -----------------------------------------------------------
     def synthesize(self, text: str, voice: int | None = None) -> tuple[np.ndarray, int]:
         started = time.perf_counter()
+        sid = self.voice if voice is None else voice
         with self._make_lock:                       # one voice model, used by one thread at a time
-            audio = self._tts.generate(text, sid=self.voice if voice is None else voice, speed=self.speed)
-        samples = np.asarray(audio.samples, dtype=np.float32)
-        if len(samples) > audio.sample_rate * 0.5:  # learn how fast this computer makes speech
+            native = self._native_voice() if self._indian is not None and _DEVANAGARI.search(text) else None
+            if native is not None:
+                audio = native.generate(text, sid=sid, speed=self.speed)
+                samples, rate = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
+            elif self._indian is not None:
+                samples, rate = self._indian.generate(text, sid, self.speed)
+            else:
+                audio = self._tts.generate(text, sid=sid, speed=self.speed)
+                samples, rate = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
+        if len(samples) > rate * 0.5:               # learn how fast this computer makes speech
             took = time.perf_counter() - started
-            self._ratio = 0.6 * self._ratio + 0.4 * took / (len(samples) / audio.sample_rate)
-        return samples, audio.sample_rate
+            self._ratio = 0.6 * self._ratio + 0.4 * took / (len(samples) / rate)
+        return samples, rate
+
+    def _native_voice(self):
+        """Kokoro reading Hindi or Marathi through espeak's rules for that language."""
+        lang = "mr" if self.language == "mr" else "hi"
+        if lang not in self._native:
+            d = KOKORO_MULTI_DIR
+            cfg = sherpa_onnx.OfflineTtsModelConfig(
+                kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
+                    model=str(d / "model.int8.onnx"), voices=str(d / "voices.bin"), tokens=str(d / "tokens.txt"),
+                    data_dir=str(d / "espeak-ng-data"), dict_dir=str(d / "dict"), lang=lang),
+                num_threads=max(self._threads, min(4, os.cpu_count() or 2)), provider="cpu")
+            try:
+                self._native[lang] = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=cfg, max_num_sentences=1))
+                log.info("loaded the %s voice", {"hi": "Hindi", "mr": "Marathi"}[lang])
+            except Exception:
+                log.exception("could not load the %s voice", lang)
+                self._native[lang] = None
+        return self._native[lang]
 
     def say(self, text: str) -> None:
         text = text.strip()
@@ -149,14 +190,21 @@ class Speaker:
             self._text.put((gen, piece))
 
     def stop(self) -> None:
-        self._generation += 1
+        """Silence at once. Pieces still being made are dropped when they finish; from now on
+        Jarvis counts as quiet, so what the owner says next is not mistaken for its own voice."""
+        with self._lock:
+            self._generation += 1
+            was_speaking = self._pending > 0
+            self._pending = 0
         for q in (self._text, self._audio):
             while True:
                 try:
                     q.get_nowait()
                 except queue.Empty:
                     break
-                self._done()
+        if was_speaking:
+            self._last_end = time.monotonic()
+            self._on_state(False)
 
     @property
     def speaking(self) -> bool:
@@ -186,8 +234,10 @@ class Speaker:
             time.sleep(0.05)
 
     # -- workers ----------------------------------------------------------
-    def _done(self) -> None:
+    def _done(self, gen: int | None = None) -> None:
         with self._lock:
+            if gen is not None and gen != self._generation:
+                return                                  # stop() already let go of this piece
             self._pending = max(0, self._pending - 1)
             finished = self._pending == 0
         if finished:
@@ -198,7 +248,7 @@ class Speaker:
         while True:
             gen, piece = self._text.get()
             if gen != self._generation:
-                self._done()
+                self._done(gen)
                 continue
             try:
                 if piece in self._cache:
@@ -212,10 +262,10 @@ class Speaker:
                         self._cache[piece] = (samples, sr)
             except Exception:
                 log.exception("speech failed")
-                self._done()
+                self._done(gen)
                 continue
             if gen != self._generation:
-                self._done()
+                self._done(gen)
                 continue
             self._audio.put((gen, samples, sr))
 
@@ -229,31 +279,39 @@ class Speaker:
                     stream = self._close(stream)
                 continue
             if gen != self._generation:
-                self._done()
+                self._done(gen)
                 continue
             if self._sd is None:                   # no audio output (tests): "playing" takes no time
-                self._done()
+                self._done(gen)
                 continue
             self._on_state(True)
             self._started = time.monotonic()
-            try:
-                if stream is None or rate != sr or not stream.active:
-                    self._close(stream)
-                    stream = self._sd.OutputStream(samplerate=sr, channels=1, dtype="float32", device=self.device)
-                    stream.start()
-                    rate = sr
-                step = max(1, int(sr * SLICE))
-                for i in range(0, len(samples), step):
-                    if gen != self._generation:     # stop(): drop what the device still holds
-                        stream.abort()
-                        stream = self._close(stream)
+            step = max(1, int(sr * SLICE))
+            i, retried = 0, False
+            while i < len(samples):
+                try:
+                    if stream is None or rate != sr or not stream.active:
+                        self._close(stream)
+                        stream = self._sd.OutputStream(samplerate=sr, channels=1, dtype="float32", device=self.device)
+                        stream.start()
+                        rate = sr
+                    while i < len(samples):
+                        if gen != self._generation:     # stop(): drop what the device still holds
+                            stream.abort()
+                            stream = self._close(stream)
+                            i = len(samples)
+                            break
+                        stream.write(samples[i:i + step].reshape(-1, 1))
+                        i += step
+                except Exception:
+                    stream = self._close(stream)
+                    if retried:                         # the device really is gone: give up on this piece
+                        log.exception("playback failed")
                         break
-                    stream.write(samples[i:i + step].reshape(-1, 1))
-            except Exception:
-                log.exception("playback failed")
-                stream = self._close(stream)
+                    log.info("audio stream stopped unexpectedly; reopening it", exc_info=True)
+                    retried = True
             idle_since = time.monotonic()
-            self._done()
+            self._done(gen)
 
     @staticmethod
     def _close(stream):

@@ -22,10 +22,16 @@ class Microphone:
                  on_partial: Callable[[str], None] | None = None,
                  transcribe: Callable[[np.ndarray], str] | None = None,
                  clean: Callable[[np.ndarray], np.ndarray] | None = None,
-                 is_owner: Callable[[np.ndarray], bool] | None = None) -> None:
+                 is_owner: Callable[[np.ndarray], bool] | None = None,
+                 playback: Callable[[], bool] | None = None,
+                 talking_over: Callable[[np.ndarray], bool] | None = None) -> None:
         self._on_utterance = on_utterance
         self._clean = clean                  # noise removal, applied before voice detection
         self._is_owner = is_owner            # voice match, so previews of other voices are not shown
+        # Is Jarvis talking? Then the microphone hears its voice mixed with the owner's: the voice match
+        # would fail on that mix, so previews are not voice-checked and only the last moments are used.
+        self._playback = playback or (lambda: False)
+        self._talking_over = talking_over    # while Jarvis talks: does this audio sound like the owner?
         # Live preview: while you are still talking, the words so far are transcribed every half
         # second or so and handed to `on_partial`, so Jarvis can react before you finish.
         self._on_partial = on_partial if transcribe is not None else None
@@ -88,6 +94,8 @@ class Microphone:
                 self._on_utterance(utterance, now - ago)       # (audio, when it began)
             if self._on_partial is not None and self._seg.in_speech and now - self._last_partial >= self._partial_every:
                 speech = self._seg.current_speech()
+                if speech is not None and len(speech) > 12 * SAMPLE_RATE and self._playback():
+                    speech = speech[-4 * SAMPLE_RATE:]              # talking over Jarvis: the latest words
                 if speech is not None and 0.35 * SAMPLE_RATE <= len(speech) <= 12 * SAMPLE_RATE:
                     self._partial_audio = speech
                     self._last_partial = now
@@ -107,7 +115,12 @@ class Microphone:
             if audio is None or self.muted:
                 continue
             started = time.monotonic()
-            if self._is_owner is not None and not self._is_owner(audio):
+            talking_over = self._playback()
+            if talking_over and len(audio) > 4 * SAMPLE_RATE:
+                audio = audio[-4 * SAMPLE_RATE:]
+            if talking_over and self._talking_over is not None and not self._talking_over(audio):
+                continue                                    # only Jarvis's own voice coming back
+            if self._is_owner is not None and not talking_over and not self._is_owner(audio):
                 continue                                    # someone else (or the TV) is talking
             try:
                 text = self._transcribe(audio)

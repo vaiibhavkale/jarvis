@@ -49,6 +49,12 @@ ENROLL_SECONDS = 1.0         # a phrase used to learn the voice must be at least
 BOOTSTRAP = 5                # commands with the name used to learn the voice when setup did not
 KEEP = 40                    # voice prints kept; the oldest learned-on-the-fly ones go first
 ADAPT_MARGIN = 0.2           # a phrase this far above the bar, and long, refines the profile
+# Talking over Jarvis: the microphone hears both voices. Jarvis's own echo scores about 0.0-0.3 against the
+# owner's voice print and the owner 0.5-0.95, so the latest moments sounding like the owner (and more
+# like the owner than like Jarvis's own voice) means the owner is talking.
+OVER_SECONDS = 1.5
+OVER_MARGIN = 0.05
+ECHO_MAX = 0.25              # below this, a phrase heard while Jarvis talked is its own voice: learn it
 
 
 class VoiceGate:
@@ -65,6 +71,7 @@ class VoiceGate:
         self._prints: list[dict] = []        # {"v": [...], "how": "setup"|"taught"|"bootstrap"|"adapted"}
         self._pending: list[np.ndarray] = []  # bootstrap candidates
         self._centroid: np.ndarray | None = None
+        self.echo_print: np.ndarray | None = None  # Jarvis's own voice as this microphone hears it
         self._enrolling = 0                   # phrases still wanted by "Teach my voice"
         self._dirty_at = 0.0
         self._load()
@@ -121,6 +128,28 @@ class VoiceGate:
         if ok and seconds >= 1.5 and score >= self.threshold(seconds) + ADAPT_MARGIN:
             self._add(v, "adapted")               # clearly the owner: keep the profile current
         return ok, score
+
+    def learn_echo(self, samples: np.ndarray) -> None:
+        """Remember what Jarvis's own voice sounds like through this room's speakers and microphone."""
+        if len(samples) < MIN_SECONDS * SAMPLE_RATE:
+            return
+        v = self.embed(samples[-int(4 * SAMPLE_RATE):])
+        p = v if self.echo_print is None else 0.8 * self.echo_print + 0.2 * v
+        n = float(np.linalg.norm(p))
+        self.echo_print = p / n if n > 0 else p
+
+    def talking_over(self, samples: np.ndarray) -> tuple[bool, float | None, float | None]:
+        """While Jarvis is talking: is the owner talking too? (yes/no, owner score, Jarvis-voice score)"""
+        if not self.active or self._enrolling:
+            return False, None, None
+        tail = samples[-int(OVER_SECONDS * SAMPLE_RATE):]
+        if len(tail) < 0.8 * SAMPLE_RATE:
+            return False, None, None
+        v = self.embed(tail)
+        owner = float(np.dot(v, self._centroid))
+        echo = float(np.dot(v, self.echo_print)) if self.echo_print is not None else None
+        bar = max(0.30, LEVELS.get(self.level, LEVELS["normal"])[0] - 0.12)     # normal: 0.33
+        return owner >= bar and (echo is None or owner > echo + OVER_MARGIN), owner, echo
 
     def quick_ok(self, samples: np.ndarray) -> bool:
         """For live previews: drop words that are clearly someone else's."""

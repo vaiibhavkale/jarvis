@@ -33,7 +33,10 @@ import urllib.error
 import urllib.request
 from collections import deque
 
+from . import ollama
 from .actions.tools import TOOLS
+from .clean import for_speech
+from .config import ROLE_DEFAULTS
 
 log = logging.getLogger("jarvis.brain")
 
@@ -121,8 +124,7 @@ How to speak:
   When the owner asked you to read or find something, give its key content (who, what, when, the figure)
   in at most two short sentences. Plain text, no lists, no markdown. Your words are spoken aloud as you
   write them, so put the most important part first.
-- Manner: polite, brief and professional, in plain Indian English{address_rule}. Say what you did or found;
-  do not narrate steps. No British or American slang.
+- {language_rule} Say what you did or found; do not narrate steps.
 """
 
 
@@ -214,8 +216,10 @@ def _http(url: str, body: dict, headers: dict, timeout: float, on_text=None) -> 
         return {"choices": [{"message": message}]}
 
 
-def _unseen(text: str, seen: list) -> list[str]:
+def _unseen(text: str, seen: list | None) -> list[str]:
     """Numbers and email addresses in `text` that appear in nothing it read or was told."""
+    if seen is None:                                    # free conversation: nothing to check against
+        return []
     source = " ".join(str(s) for s in seen).lower().replace(",", "")
     return [m for m in _CHECK_NUM.findall(text)
             if len(m.replace(",", "")) >= 2 and m.lower().replace(",", "").rstrip(".") not in source]
@@ -226,7 +230,7 @@ class _Speech:
 
     A sentence is spoken only if every number or email address in it was actually read;
     from the first one that was not, the rest is held back for the truth check."""
-    _END = re.compile(r"(.+?[.!?])(?:\s+|$)", re.S)
+    _END = re.compile(r"(.+?[.!?\u0964])(?:\s+|$)", re.S)
 
     _OPENING = re.compile(r"(.{24,}?[,;:])\s+", re.S)
 
@@ -238,9 +242,9 @@ class _Speech:
         self.buffer += piece
         while not self.held:
             m = self._END.match(self.buffer)
-            if not self.spoken:
-                clause = self._OPENING.match(self.buffer)
-                if clause and (not m or clause.end() < m.end()):
+            if not self.spoken:                         # start talking at the first comma of a long opening,
+                clause = self._OPENING.match(self.buffer)  # unless only a word or two follows it ("..., sir.")
+                if clause and (m.end() - clause.end() >= 15 if m else len(self.buffer) - clause.end() >= 15):
                     m = clause
             if not m or m.end() == len(self.buffer) and not self.buffer[-1:].isspace():
                 break                                   # wait: "4." may be the start of "4.5"
@@ -253,7 +257,7 @@ class _Speech:
         self.buffer = ""
 
     def _say(self, sentence: str) -> None:
-        sentence = " ".join(sentence.replace("*", "").replace("#", "").split())
+        sentence = for_speech(sentence)
         if not sentence:
             return
         if _unseen(sentence, self.seen):
@@ -321,6 +325,114 @@ class Chat:
         return (message.get("content") or ""), calls
 
 
+TALK_SYSTEM = """You are {name}, a live voice assistant running on the owner's Windows PC{addressed}.
+This is a real-time spoken conversation, like a phone call: you hear them through speech recognition
+and everything you write is read aloud the moment you write it.
+
+How to reply:
+- Natural, warm and brief: usually one or two short sentences, never more than four. Lead with the answer.
+- {language_rule}
+- No lists, no markdown, no emoji, no web addresses, no code.
+- Say numbers the way people say them. Ask a short question back when it keeps the conversation going.
+- The words come from speech recognition and can contain misheard words; read them in context.
+- Never claim you did something on the computer unless the act tool did it.
+
+Tools:
+- act: use it whenever the owner wants something DONE on this computer (open, close, click, type, send,
+  play, read or check what is on screen, an email, a website, an app, files, settings, reminders).
+  Pass their request in full, in their words. Do not answer in words first.
+- web_search: use it for anything current or that you are not sure of: weather, news, prices, scores,
+  recent events, people in the news, or whenever they say search, look up or google.
+- Everything else (chat, explanations, advice, ideas, maths, general knowledge): just answer.
+"""
+
+TALK_NOISE = ("\n[The owner did not say your name this time. If these words are clearly not meant for you "
+              "(a fragment, background talk, someone else speaking, a TV), reply with exactly <silent> and nothing "
+              "else. If they make sense as part of your conversation, reply normally.]")
+
+TALK_TOOLS = [
+    {"name": "act", "description": "Do something on the owner's computer: apps, windows, websites, email, files, "
+                                   "typing, clicking, reading the screen.",
+     "parameters": {"type": "object", "properties": {
+         "request": {"type": "string", "description": "what to do, in the owner's words"}}, "required": ["request"]}},
+    {"name": "web_search", "description": "Search the internet for current or factual information and answer from it.",
+     "parameters": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "a short search query"}}, "required": ["query"]}},
+]
+
+WEB_SYSTEM = """You are {name}, a voice assistant{addressed}. Answer the owner's question using ONLY the search
+results below, in one to three short spoken sentences. {language_rule} Lead with the answer. Give figures exactly
+as they appear in the results (you may round them). If it helps, name where it came from in a few words
+("according to AccuWeather"). If the results do not answer the question, say plainly that you could not find
+it. No lists, no markdown, no web addresses.
+
+Search results for "{query}" (retrieved {now}):
+{context}
+"""
+
+
+LANGUAGE_RULES = {
+    "english": ("Speak Indian English, the way a friendly, well-spoken young assistant in Pune talks{address_rule}: "
+                "simple words, warm and direct, e.g. \"Done sir, Brave is open.\" or \"Sir, it is 27 degrees in Pune "
+                "right now.\" Never use British or American phrases like certainly, indeed, very good, right away, "
+                "as you wish, brilliant, lovely, cheers, mate, awesome, gonna, y'all."),
+    "hindi": ("The owner asked you to talk in Hindi. Reply in natural, everyday spoken Hindi, written ONLY in "
+              "Devanagari script, including English words (ब्राउज़र, ईमेल, वेबसाइट){address_rule}. Be as short and warm "
+              "as you would be in English. Switch back to English only if the owner asks."),
+    "marathi": ("The owner asked you to talk in Marathi. Reply in natural, everyday spoken Marathi, written ONLY in "
+                "Devanagari script, including English words (ब्राउझर, ईमेल, वेबसाइट){address_rule}. Be as short and "
+                "warm as you would be in English. Switch back to English only if the owner asks."),
+}
+_LANG_NAMES = {"hindi": "hindi", "hindhi": "hindi", "\u0939\u093f\u0902\u0926\u0940": "hindi",
+               "\u0939\u093f\u0928\u094d\u0926\u0940": "hindi", "marathi": "marathi",
+               "\u092e\u0930\u093e\u0920\u0940": "marathi", "english": "english", "angrezi": "english"}
+_LANG_WORD = "(hindi|hindhi|marathi|english|angrezi|\u0939\u093f\u0902\u0926\u0940|\u0939\u093f\u0928\u094d\u0926\u0940|\u092e\u0930\u093e\u0920\u0940)"
+_LANG_SWITCH = re.compile(
+    r"\b(?:talk|speak|reply|respond|answer|converse|chat|continue|switch|change|baat\s*kar\w*|bol\w*)\b"
+    r"[^.?!]{0,40}?\b(?:in|into|to|me|mein)\s+" + _LANG_WORD + r"\b"
+    r"|\b" + _LANG_WORD + r"\s+(?:me|mein|mai|madhe|madhye|mdhe|mein\s+baat|mode|only|please|bolo|bol)\b", re.I)
+
+
+def requested_language(text: str) -> str | None:
+    """'talk to me in Hindi', 'Marathi madhe bol', 'reply in English' -> the language; None otherwise."""
+    if re.search(r"\btranslat", text, re.I):
+        return None                                  # one translation is not a change of language
+    m = _LANG_SWITCH.search(text)
+    if not m:                                        # typed in Devanagari: "हिंदी में बोलो", "मराठीत बोल"
+        if re.search("\u092c\u094b\u0932|\u092c\u093e\u0924", text):
+            for word, lang in _LANG_NAMES.items():
+                if not word.isascii() and word in text:
+                    return lang
+        return None
+    word = (m.group(1) or m.group(2) or "").lower()
+    return _LANG_NAMES.get(word)
+
+
+class OllamaChat:
+    """A local model served by Ollama, through its own chat API (see ollama.py)."""
+
+    def __init__(self, name: str, models: list[str], timeout: float, context: int, keep_alive: str,
+                 cancel: threading.Event | None = None) -> None:
+        self.name, self.models, self.timeout = name, [m for i, m in enumerate(models) if m and m not in models[:i]], timeout
+        self.context, self.keep_alive, self.cancel = context, keep_alive, cancel
+        self.url = ollama.BASE
+
+    def ask(self, model: str, system: str, tools: list[dict], transcript: list, on_text=None,
+            max_tokens: int | None = None) -> tuple[str, list[dict]]:
+        return ollama.chat(model, system, transcript, tools, on_text=on_text, timeout=self.timeout,
+                           context=self.context, keep_alive=self.keep_alive, cancel=self.cancel,
+                           max_tokens=max_tokens)
+
+
+class Talked:
+    """What a live-conversation turn produced."""
+
+    def __init__(self, text: str = "", act: str | None = None, search: str | None = None,
+                 spoken: list | None = None, silent: bool = False, interrupted: bool = False) -> None:
+        self.text, self.act, self.search, self.spoken, self.silent = text, act, search, spoken or [], silent
+        self.interrupted = interrupted
+
+
 class Brain:
     """OpenAI models in order; a slow or busy one is skipped for a while and the next takes over."""
 
@@ -330,7 +442,20 @@ class Brain:
         base = (getattr(cfg, "brain_base", "") or "").rstrip("/")
         wanted = (getattr(cfg, "brain_model", "") or "").strip()
         self.providers: list = []
-        if base:                                   # your own OpenAI-compatible server (e.g. a subscription proxy)
+        self._cancel = threading.Event()
+        self._talk_cancel = threading.Event()
+        self.talker = None                         # the fast model for live conversation (local only)
+        talk = getattr(cfg, "talk_model", "") or ROLE_DEFAULTS["talk"]
+        agent = getattr(cfg, "agent_model", "") or wanted or ROLE_DEFAULTS["agent"]
+        self.deep_model = getattr(cfg, "deep_model", "") or ROLE_DEFAULTS["deep"]
+        context, keep = int(getattr(cfg, "context", ollama.DEFAULT_CONTEXT)), getattr(cfg, "keep_alive", ollama.KEEP_ALIVE)
+        if cfg.local_brain:
+            timeout = max(float(cfg.brain_timeout), 60.0)    # time to load a model the first time
+            # Desktop tasks: the agent model, then the big one, then the fast one as a last resort.
+            self.providers.append(OllamaChat("ollama", [agent, self.deep_model, talk], timeout, context, keep,
+                                             self._cancel))
+            self.talker = OllamaChat("ollama", [talk, agent], timeout, context, keep, self._talk_cancel)
+        elif base:                                   # your own OpenAI-compatible server (e.g. a subscription proxy)
             self.providers.append(Chat("custom", base, key, [wanted or "default"],
                                        float(getattr(cfg, "brain_timeout", 30))))
         elif key:
@@ -341,9 +466,12 @@ class Brain:
         self.provider = self.providers[0].name if self.providers else ""
         self.model = ""
         self.history: deque = deque(maxlen=6)      # recent (owner, assistant) turns, text only
+        self.dialog: deque = deque(maxlen=20)      # the live conversation, as ("user"|"assistant", text)
         self.last_error = ""
         self._tools = tool_schemas()
-        self._cancel = threading.Event()
+        self._talk_lock = threading.Lock()
+        self.talking = False
+        self.language = "english"                  # "hindi" / "marathi" when the owner asks to talk in it
         self._inbox: list[str] = []                # things the owner said while a task was running
         self._inbox_lock = threading.Lock()
         self._paused: dict | None = None           # the working memory of a task waiting for the owner
@@ -361,6 +489,10 @@ class Brain:
         self._cancel.set()
         self._paused = None
 
+    def cancel_talk(self) -> None:
+        """The owner started speaking over a conversational answer: stop writing it."""
+        self._talk_cancel.set()
+
     def tell(self, text: str) -> None:
         """Something the owner said while a task is running: it is read before the next step."""
         with self._inbox_lock:
@@ -375,19 +507,25 @@ class Brain:
         return age < FOLLOW_SECONDS or (age < RESUME_SECONDS and bool(_CONTINUE.fullmatch(text.strip())))
 
     # -------------------------------------------------------------- one call
-    def _ask(self, system: str, transcript: list, on_text=None) -> tuple[str, list[dict]]:
+    def _ask(self, system: str, transcript: list, on_text=None, tools: list | None = None,
+             providers: list | None = None, prefer: str = "") -> tuple[str, list[dict]]:
         reasons = []
-        for provider in self.providers:
-            good = self._good.get(provider.name)
-            models = ([good] if good else []) + [m for m in provider.models if m != good]
+        tools = self._tools if tools is None else tools
+        for provider in providers or self.providers:
+            good = self._good.get(provider.name) if providers is None else None
+            first = [prefer] if prefer else []
+            if good and good not in first:
+                first.append(good)
+            models = first + [m for m in provider.models if m not in first]
             for model in models:
                 if time.monotonic() < self._resting.get((provider.name, model), 0):
                     continue
                 started = time.monotonic()
                 try:
-                    text, calls = provider.ask(model, system, self._tools, transcript, on_text) if on_text \
-                        else provider.ask(model, system, self._tools, transcript)
-                    self._good[provider.name] = model
+                    text, calls = provider.ask(model, system, tools, transcript, on_text) if on_text \
+                        else provider.ask(model, system, tools, transcript)
+                    if providers is None and not prefer:
+                        self._good[provider.name] = model
                     self.provider, self.model, self.last_error = provider.name, model, ""
                     log.info("AI model answered: %s %s in %.1fs", provider.name, model, time.monotonic() - started)
                     return text, calls
@@ -403,6 +541,15 @@ class Brain:
                     unknown = e.code in (400, 404) and "model" in detail.lower()
                     reasons.append(("rate-limited" if e.code == 429 else "busy", why))
                     self._resting[(provider.name, model)] = time.monotonic() + (3600 if unknown else 90)
+                except ollama.OllamaError as e:
+                    why = f"ollama {model}: {e.code or 'unreachable'} {e}"
+                    log.warning("AI model call failed: %s", why)
+                    if e.code == 0:                     # Ollama is not running: no model will answer
+                        reasons.append(("ollama-down", why))
+                        break
+                    missing = e.code == 404 or "not found" in str(e).lower()
+                    reasons.append(("busy", why))
+                    self._resting[(provider.name, model)] = time.monotonic() + (600 if missing else 30)
                 except (urllib.error.URLError, TimeoutError, OSError) as e:
                     why = f"{provider.name} {model}: no answer in {time.monotonic() - started:.0f}s ({e})"
                     log.warning("AI model call failed: %s", why)
@@ -420,16 +567,22 @@ class Brain:
                     self._good.pop(provider.name, None)
         self.last_error = " | ".join(why for _, why in reasons) or "no AI provider is configured"
         codes = [code for code, _ in reasons]
-        raise BrainError(next((c for c in ("key-rejected", "rate-limited", "offline") if codes and all(x == c for x in codes)),
-                              "busy"))
+        raise BrainError(next((c for c in ("key-rejected", "rate-limited", "offline", "ollama-down")
+                               if codes and all(x == c for x in codes)), "busy"))
 
     # ----------------------------------------------------------------- loop
+    def language_rule(self) -> str:
+        address = (getattr(self.cfg, "address", "") or "").strip()
+        rule = LANGUAGE_RULES.get(self.language, LANGUAGE_RULES["english"])
+        return rule.format(address_rule=f", addressing the owner as \u201c{address}\u201d now and then" if address else "")
+
     def _system(self) -> str:
         address = (getattr(self.cfg, "address", "") or "").strip()
         return SYSTEM.format(
             name=self.cfg.name,
             addressed=f", whom you address as \u201c{address}\u201d" if address else "",
-            address_rule=f", addressing the owner as \u201c{address}\u201d" if address else "")
+            address_rule=f", addressing the owner as \u201c{address}\u201d" if address else "",
+            language_rule=self.language_rule())
 
     @staticmethod
     def _compact(transcript: list) -> list:
@@ -443,7 +596,8 @@ class Brain:
             out.append((kind, data))
         return out
 
-    def run(self, request: str, situation: str, execute, look, narrate=None, known: str = "", speak=None) -> str:
+    def run(self, request: str, situation: str, execute, look, narrate=None, known: str = "", speak=None,
+            deep: bool = False) -> str:
         """Carry out `request`. `execute(name, args) -> str` runs a tool; `look() -> str` describes
         the screen. Returns the sentence to speak. Raises BrainError if no model can be reached.
 
@@ -460,7 +614,9 @@ class Brain:
             transcript.append(("user", f"[{situation}]\nOwner: {request}"))
         else:
             self._paused = None
-            earlier = "".join(f"Owner: {said}\nYou: {answered}\n" for said, answered in self.history)
+            talk = [f"{'Owner' if role == 'user' else 'You'}: {text}" for role, text in list(self.dialog)[-8:]]
+            earlier = "".join(f"Owner: {said}\nYou: {answered}\n" for said, answered in self.history) \
+                if not talk else "\n".join(talk) + "\n"
             transcript = [("user", (f"What you know about the owner (from your memory):\n{known}\n\n" if known else "")
                            + (f"Earlier in this conversation:\n{earlier}\n" if earlier else "")
                            + f"[{situation}]\nOwner: {request}")]
@@ -489,7 +645,8 @@ class Brain:
                     self._pause(transcript, did, seen)
                     break
                 stream = _Speech(speak, seen) if speak is not None and not supervised else None
-                text, calls = self._ask(system, self._compact(transcript), stream.feed if stream else None)
+                text, calls = self._ask(system, self._compact(transcript), stream.feed if stream else None,
+                                        prefer=self.deep_model if deep and self.talker is not None else "")
                 if stream is not None:
                     stream.finish()
                 steps += 1
@@ -565,11 +722,119 @@ class Brain:
                     break
         finally:
             self.busy = False
-        final = " ".join(final.replace("*", "").replace("#", "").split())
+        final = for_speech(final)
         log.info("task finished in %d steps, %.0fs", steps, time.monotonic() - started)
         if final:                       # what was done stays in the short history
             self.history.append((request, final + (f" [you did: {'; '.join(did[-6:])}]" if did else "")))
+            self.dialog.extend([("user", request), ("assistant", final)])
         return final
+
+    # ------------------------------------------------------- live conversation
+    def _talk_prompt(self, system: str) -> str:
+        address = (getattr(self.cfg, "address", "") or "").strip()
+        return system.format(
+            name=self.cfg.name,
+            addressed=f", whom you address as \u201c{address}\u201d" if address else "",
+            language_rule=self.language_rule(), query="", now="", context="")
+
+    def talk(self, request: str, speak=None, addressed: bool = True, known: str = "", situation: str = "",
+             deep: bool = False) -> Talked:
+        """One turn of live conversation with the fast model, spoken as it is written.
+
+        Returns what to do next: nothing (it answered), act (hand the request to the desktop agent),
+        search (look it up first) or silent (the words were not meant for Jarvis)."""
+        if self.talker is None:
+            raise BrainError("busy")
+        self._talk_cancel.set()                     # a newer turn replaces one still being written
+        with self._talk_lock:
+            self._talk_cancel.clear()
+            self.talking = True
+            try:
+                return self._talk(request, speak, addressed, known, situation, deep)
+            finally:
+                self.talking = False
+
+    def _talk(self, request, speak, addressed, known, situation, deep) -> Talked:
+        system = self._talk_prompt(TALK_SYSTEM)
+        context = []
+        if situation:
+            context.append(f"Now: {situation}")
+        if known:
+            context.append(f"What you know about the owner:\n{known}")
+        note = ("[" + "\n".join(context) + "]\n") if context else ""
+        transcript = list(self.dialog) + [("user", note + request + ("" if addressed else TALK_NOISE))]
+        stream = _Speech(speak, None) if speak is not None else None
+        started = time.monotonic()
+        text, calls = self._ask(system, transcript, stream.feed if stream else None, tools=TALK_TOOLS,
+                                providers=[self.talker], prefer=self.deep_model if deep else "")
+        if self._talk_cancel.is_set():               # the owner talked over it: say no more
+            said = " ".join(stream.spoken) if stream else ""
+            self.dialog.extend([("user", request), ("assistant", (said + " [interrupted by the owner]").strip())])
+            return Talked(for_speech(text), spoken=stream.spoken if stream else [], interrupted=True)
+        if stream is not None:
+            stream.finish()
+        log.info("talk turn: %s in %.1fs", self.model, time.monotonic() - started)
+        for call in calls:
+            args = call.get("args") or {}
+            if call["name"] == "act":
+                return Talked(act=str(args.get("request") or request))
+            if call["name"] == "web_search":
+                return Talked(search=str(args.get("query") or request))
+        clean = for_speech(text)
+        if not clean:
+            return Talked(silent=True)
+        self.dialog.extend([("user", request), ("assistant", clean)])
+        return Talked(clean, spoken=stream.spoken if stream else [])
+
+    def answer_from(self, question: str, findings, speak=None) -> Talked:
+        """Answer `question` from web search findings, with the fast model, spoken as it is written.
+        Every number spoken must appear in what was found."""
+        context = findings.as_context()
+        address = (getattr(self.cfg, "address", "") or "").strip()
+        system = WEB_SYSTEM.format(
+            name=self.cfg.name, addressed=f", whom you address as \u201c{address}\u201d" if address else "",
+            language_rule=self.language_rule(), query=findings.query, now=dt.datetime.now().strftime("%A %d %B %Y, %H:%M"), context=context)
+        self._talk_cancel.set()
+        with self._talk_lock:
+            self._talk_cancel.clear()
+            self.talking = True
+            try:
+                stream = _Speech(speak, [context, question]) if speak is not None else None
+                providers = [self.talker] if self.talker is not None else None
+                text, _ = self._ask(system, [("user", question)], stream.feed if stream else None, tools=[],
+                                    providers=providers)
+                if stream is not None and not self._talk_cancel.is_set():
+                    stream.finish()
+            finally:
+                self.talking = False
+        if self._talk_cancel.is_set():
+            return Talked(for_speech(text), spoken=stream.spoken if stream else [], interrupted=True)
+        clean = for_speech(text)
+        if clean and _unseen(clean, [context, question]):
+            log.info("web answer mentions figures not in the results: %s", _unseen(clean, [context, question]))
+            kept = [s for s in re.split(r"(?<=[.!?\u0964])\s+", clean) if not _unseen(s, [context, question])]
+            clean = " ".join(kept)
+        if clean:
+            self.dialog.extend([("user", question), ("assistant", clean)])
+        return Talked(clean, spoken=stream.spoken if stream else [])
+
+    def warm(self) -> list[str]:
+        """Load the agent and talk models now (agent first, so the talk model is the most recent),
+        priming each with its fixed instructions so the first real request is answered at once."""
+        done = []
+        if self.talker is None:
+            return done
+        agent, talk = self.providers[0], self.talker
+        for provider, model, system, tools in ((agent, agent.models[0], self._system(), self._tools),
+                                               (talk, talk.models[0], self._talk_prompt(TALK_SYSTEM), TALK_TOOLS)):
+            started = time.monotonic()
+            try:
+                provider.ask(model, system, tools, [("user", "Ready?")], max_tokens=1)
+                done.append(model)
+                log.info("preloaded %s in %.1fs", model, time.monotonic() - started)
+            except Exception as e:
+                log.info("could not preload %s: %s", model, e)
+        return done
 
     def _pause(self, transcript: list, did: list, seen: list) -> None:
         self._paused = {"transcript": transcript, "did": did, "seen": seen, "at": time.monotonic()}

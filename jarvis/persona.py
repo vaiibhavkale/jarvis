@@ -10,14 +10,15 @@ import datetime as dt
 import random
 import re
 
-_WAKE = ["Yes, {a}?", "At your service, {a}.", "{A}?", "I'm listening, {a}.", "Go ahead, {a}."]
-_THANKS = ["My pleasure, {a}.", "Always, {a}.", "Of course, {a}.", "Happy to help, {a}."]
-_SLEEP = ["I'll be here, {a}.", "Standing by, {a}.", "Very good, {a}."]
-_UNKNOWN = ["I'm afraid I didn't follow that, {a}. I heard: {heard}.",
-            "Apologies, {a}, that one is beyond me. I heard: {heard}.",
-            "I didn't catch that, {a}. I heard: {heard}."]
-_HOW = ["All systems functional, {a}.", "Running smoothly, {a}. Ready when you are.",
-        "Never better, {a}. What do you need?"]
+# Indian English: warm, simple and direct, the way people actually talk in India. No butler English.
+_WAKE = ["Yes {a}?", "Yes {a}, tell me.", "Haan {a}?", "Ji {a}, tell me.", "I'm listening, {a}."]
+_THANKS = ["Welcome, {a}.", "No problem, {a}.", "Anytime, {a}.", "Happy to help, {a}."]
+_SLEEP = ["Okay {a}, call me when you need me.", "I'm here only, {a}.", "Okay {a}."]
+_UNKNOWN = ["Sorry {a}, I didn't get that. I heard: {heard}.",
+            "Sorry {a}, can you say that once more? I heard: {heard}.",
+            "I didn't understand, {a}. I heard: {heard}."]
+_HOW = ["I'm good, {a}. Everything is working fine.", "All good, {a}. Tell me, what can I do?",
+        "Doing great, {a}. What do you need?"]
 _JOKES = [
     "I would tell you a joke about UDP, {a}, but you might not get it.",
     "Why do programmers prefer dark mode? Because light attracts bugs.",
@@ -25,8 +26,17 @@ _JOKES = [
     "I asked the computer for a joke about memory. It forgot.",
     "A SQL query walks into a bar, approaches two tables and asks: may I join you?",
 ]
-_WORKING = ["One moment, {a}.", "On it, {a}.", "Right away, {a}.", "Let me do that, {a}."]
-_ACK = ["Right away, {a}.", "Certainly, {a}.", "On it, {a}.", "As you wish, {a}.", "Consider it done, {a}."]
+_WORKING = ["One minute, {a}.", "Okay {a}, doing it.", "Just a second, {a}.", "Okay {a}, give me a second."]
+_ACK = ["Done, {a}.", "Okay {a}, done.", "Sure {a}.", "Ho gaya, {a}.", "Done it, {a}."]
+# The same few lines when the owner has asked to talk in Hindi or Marathi.
+_LOCAL = {
+    "hindi": {"wake": ["जी सर, बोलिए।", "हाँ सर?"], "working": ["एक मिनट सर।", "जी सर, कर रही हूँ।"],
+              "ack": ["हो गया सर।", "जी सर, हो गया।"], "look": ["एक सेकंड सर, देखती हूँ।"],
+              "thanks": ["कोई बात नहीं सर।"]},
+    "marathi": {"wake": ["हो सर, बोला।", "हां सर?"], "working": ["एक मिनिट सर।", "हो सर, करते आहे."],
+                "ack": ["झालं सर.", "हो सर, झालं."], "look": ["एक सेकंद सर, बघते."],
+                "thanks": ["काही हरकत नाही सर."]},
+}
 # Confirmations that get an occasional ", sir".
 _SOFTEN = re.compile(r"^(Opening|Searching|Timer set|Screenshot saved|Shutting down|Restarting|Hibernating)\b")
 
@@ -36,6 +46,11 @@ class Persona:
         self.name = cfg.name
         self.plain = getattr(cfg, "persona", "jarvis") == "plain"
         self.address = (getattr(cfg, "address", "sir") or "").strip()
+        self.language = "english"          # "hindi" / "marathi" when the owner asked to talk in that language
+
+    def _local(self, kind: str) -> str | None:
+        lines = _LOCAL.get(self.language, {}).get(kind)
+        return random.choice(lines) if lines and not self.plain else None
 
     def _fill(self, text: str, **kw) -> str:
         a = self.address
@@ -52,7 +67,7 @@ class Persona:
 
     # -- stock lines
     def wake(self) -> str:
-        return "Yes?" if self.plain else self._pick(_WAKE)
+        return "Yes?" if self.plain else self._local("wake") or self._pick(_WAKE)
 
     def wake_lines(self) -> list[str]:
         """Every line `wake()` can return, so they can be synthesised ahead of time."""
@@ -60,7 +75,7 @@ class Persona:
 
     def working(self) -> str:
         """Said when a request is taking a moment, so the silence is not mistaken for not having heard."""
-        return "One moment." if self.plain else self._pick(_WORKING)
+        return "One moment." if self.plain else self._local("working") or self._pick(_WORKING)
 
     def stock_lines(self) -> list[str]:
         """Short replies worth synthesising ahead of time."""
@@ -83,7 +98,7 @@ class Persona:
         return self._fill(f"Good {self.part_of_day()}, {{a}}. What can I do for you?")
 
     def thanks(self) -> str:
-        return "You're welcome." if self.plain else self._pick(_THANKS)
+        return "You're welcome." if self.plain else self._local("thanks") or self._pick(_THANKS)
 
     def sleep(self) -> str:
         return "" if self.plain else self._pick(_SLEEP)
@@ -107,10 +122,11 @@ class Persona:
 
     def ack(self) -> str:
         """Spoken when an action succeeded but has nothing to report (window switched, key pressed)."""
-        return "" if self.plain else self._pick(_ACK)
+        return "" if self.plain else self._local("ack") or self._pick(_ACK)
 
     def looking_up(self, what: str) -> str:
-        return f"Searching for {what}." if self.plain else self._fill("Let me pull that up, {a}.")
+        return f"Searching for {what}." if self.plain else \
+            self._local("look") or self._fill("One second {a}, checking online.")
 
     # -- results
     def polish(self, message: str, ok: bool = True) -> str:

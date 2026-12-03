@@ -1,5 +1,6 @@
 # Speech (wake phrase, speech-to-text, voice). Pinned: 2.x removed the built-in phonemizer the voices need.
 sherpa-onnx==1.13.8
+onnxruntime            # runs the voice directly with Indian English pronunciation
 numpy
 sounddevice
 soundfile

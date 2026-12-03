@@ -76,3 +76,73 @@
 2026-11-22 20:18:32.710: [INFO] BookmarkModelLoaded, ids_reassigned: 0
 2026-11-22 20:18:32.710: [INFO] BookmarksLoadDropped droppedNodes=0
 2026-11-22 20:18:32.710: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 07:09:33.066: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 07:09:33.066: [INFO] Profiles total count: 1
+2026-12-03 07:09:33.066: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-11-22T20:22:43.883Z
+2026-12-03 07:09:33.066: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 07:09:33.066: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-11-22T20:22:43.883Z
+2026-12-03 07:09:33.066: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 07:09:33.066: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 07:09:33.066: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 07:09:33.066: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 07:11:39.952: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 13:54:05.911: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 13:54:05.911: [INFO] Profiles total count: 1
+2026-12-03 13:54:05.911: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T07:11:37.252Z
+2026-12-03 13:54:05.911: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 13:54:05.911: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T07:11:37.252Z
+2026-12-03 13:54:05.911: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 13:54:05.911: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 13:54:05.911: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 13:54:05.911: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 13:54:28.303: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 14:08:18.719: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 14:08:18.719: [INFO] Profiles total count: 1
+2026-12-03 14:08:18.719: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T13:54:05.952Z
+2026-12-03 14:08:18.719: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 14:08:18.719: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T13:54:05.952Z
+2026-12-03 14:08:18.719: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 14:08:18.719: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 14:08:18.719: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 14:08:18.719: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 14:09:24.095: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 14:29:06.349: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 14:29:06.349: [INFO] Profiles total count: 1
+2026-12-03 14:29:06.349: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T14:08:57.779Z
+2026-12-03 14:29:06.349: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 14:29:06.350: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T14:08:57.779Z
+2026-12-03 14:29:06.350: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 14:29:06.350: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 14:29:06.350: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 14:29:06.350: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 14:31:13.306: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:16:34.569: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:16:34.569: [INFO] Profiles total count: 1
+2026-12-03 18:16:34.569: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T14:31:06.311Z
+2026-12-03 18:16:34.569: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:16:34.569: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T14:31:06.311Z
+2026-12-03 18:16:34.569: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 18:16:34.569: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 18:16:34.569: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 18:16:34.569: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:17:12.838: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:41:51.036: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:41:51.036: [INFO] Profiles total count: 1
+2026-12-03 18:41:51.036: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T18:16:34.616Z
+2026-12-03 18:41:51.036: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:41:51.036: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T18:16:34.616Z
+2026-12-03 18:41:51.036: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 18:41:51.036: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 18:41:51.036: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 18:41:51.036: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:43:07.512: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:43:13.373: [INFO] CurrentProfilePath: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:43:13.373: [INFO] Profiles total count: 1
+2026-12-03 18:43:13.373: [INFO] Profile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T18:41:51.077Z
+2026-12-03 18:43:13.373: [INFO] LastUsedProfileDir: D:\personal\jarvis\webview\EBWebView\Default
+2026-12-03 18:43:13.373: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=D:\personal\jarvis\webview\EBWebView\Default lastActive=2026-12-03T18:41:51.077Z
+2026-12-03 18:43:13.373: [INFO] OnDoneLoading sync enabled: 0
+2026-12-03 18:43:13.373: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-03 18:43:13.373: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-03 18:43:13.373: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-03 18:47:17.610: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1

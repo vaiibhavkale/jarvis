@@ -55,17 +55,17 @@ def _task(provider, model: str) -> dict:
         transcript.append(("calls", calls))
         transcript.append(("results", [(c, "ok: Opening Calculator.") for c in calls]))
     out["works"] = bool(out["steps"]) and all(s["ok"] for s in out["steps"]) and len(out["steps"]) == 2
+    if out["works"]:
+        first, last = out["steps"]
+        out["works"] = (any(c["name"] == "open" and "calc" in str(c["args"].get("target", "")).lower()
+                            for c in first["calls"]) and bool(last["text"].strip()) and not last["calls"])
     return out
 
 
 def run(cfg) -> dict:
-    report: dict = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "tasks": [], "openai_key": bool(cfg.openai_key)}
-    if cfg.openai_key:
-        report["openai_models"] = _models(
-            brain.OPENAI_BASE + "/models", {"Authorization": "Bearer " + cfg.openai_key},
-            lambda r: sorted(m.get("id", "") for m in r.get("data", []) if m.get("id", "").startswith(("gpt", "o")))[:80])
-        provider = brain.Chat("openai", brain.OPENAI_BASE, cfg.openai_key, brain.OPENAI_MODELS, 25)
-        for model in brain.OPENAI_MODELS:
+    report = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "tasks": []}
+    for provider in brain.Brain(cfg).providers:
+        for model in provider.models:
             report["tasks"].append(_task(provider, model))
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     path = LOGS_DIR / "brain-test.json"

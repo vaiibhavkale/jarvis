@@ -145,3 +145,23 @@ def test_real_model_tells_voices_apart(tmp_path):
     assert gate.check(say("open the hands free assistant project in Cursor", 5))[0]
     for sid in (6, 1):
         assert not gate.check(say("did you see the match yesterday, it was unbelievable", sid))[0]
+
+
+def tail_of(who, seconds=3.0):
+    """Audio heard while Jarvis talks; the voice of its latest moments is `who` ("tv" plays Jarvis here)."""
+    a = np.zeros(int(seconds * SR), dtype=np.float32)
+    i = max(0, len(a) - int(voice.OVER_SECONDS * SR))
+    a[i], a[i + 1] = TAG[who] / 10, 0.01
+    return a
+
+
+def test_talking_over_jarvis_is_judged_by_voice_not_words(gate):
+    for _ in range(3):
+        gate.enroll(speech("owner"), "setup")
+    assert gate.talking_over(tail_of("tv"))[0] is False                    # Jarvis's own echo
+    gate.learn_echo(tail_of("tv", seconds=voice.OVER_SECONDS))             # remembered as Jarvis's voice
+    ok, owner, echo = gate.talking_over(tail_of("owner"))
+    assert ok and owner > 0.8 and echo < 0.3
+    ok, owner, echo = gate.talking_over(tail_of("tv"))
+    assert not ok and echo > 0.8
+    assert gate.talking_over(tail_of("owner", seconds=0.5)) == (False, None, None)   # too short to judge

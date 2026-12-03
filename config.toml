@@ -1,10 +1,10 @@
 # Jarvis settings. Edit and restart (tray icon > Quit, then run.bat).
 
 [assistant]
-# Say Jarvis, pause for Flow's start sound, then speak your command.
-# Direct voice sends addressed speech turns to OpenAI using the configured API key.
+# Say Jarvis followed by your command. Speech recognition runs on this PC.
+# Direct voice: in local mode, speech is recognised on this PC and fed straight to the local models.
 direct_voice = true
-wispr_flow = true
+wispr_flow = false
 name = "Jarvis"
 # Spellings the speech model may produce for the wake word.
 wake_words = ["jarvis", "jervis", "javis", "jarvas", "jarves", "jarvus", "charvis", "travis", "garvis", "jarvies"]
@@ -12,6 +12,10 @@ wake_words = ["jarvis", "jervis", "javis", "jarvas", "jarves", "jarvus", "charvi
 require_wake_word = true
 # After a command, keep listening this long without needing "Jarvis" again.
 follow_up_seconds = 8
+# With the AI model, the conversation stays open this long after Jarvis stops talking: no "Jarvis" needed.
+live_seconds = 30
+# Home city, for "what's the weather" without a place.
+city = "Pune"
 # Speak confirmations ("Opening Chrome"). false = act silently.
 speak_confirmations = true
 # "jarvis" = courteous butler manner. "plain" = just the facts.
@@ -21,7 +25,7 @@ address = "sir"
 
 [audio]
 # "" = Windows default microphone / speakers. Run `run.bat --list-devices` for names or numbers.
-input_device = ""
+input_device = "Microphone (Brio 100), MME"
 output_device = ""
 # Seconds of silence that end a command. Lower = snappier, higher = tolerates pauses.
 end_of_speech_silence = 0.45
@@ -43,7 +47,7 @@ threads = 4
 enabled = true
 # "indian" = Indian female, natural, takes a second or two to start. "female" = female, instant (American).
 # "ryan" = neutral male, instant. "piper" = British male, instant.
-engine = "piper"
+engine = "indian"
 # For "indian": voice = 31 or 32 (two different female voices). Old list for engine "kokoro": 0 af, 1 bella, 2 nicole, 3 sarah, 4 sky, 5 adam, 6 michael, 7 emma, 8 isabella, 9 george (British), 10 lewis (British)
 voice = 31
 speed = 1.1
@@ -53,8 +57,8 @@ threads = 2
 # Optional. Used only when a command is not understood directly.
 # Any OpenAI-compatible local server works: LM Studio (1234), llama.cpp server (8080), Ollama (11434).
 enabled = true
-endpoints = ["http://127.0.0.1:1234/v1", "http://127.0.0.1:8080/v1", "http://127.0.0.1:11434/v1"]
-model = ""          # "" = first model the server reports
+endpoints = ["http://127.0.0.1:11434/v1"]
+model = "qwen3.5:4b"
 timeout_seconds = 20
 
 [safety]
@@ -66,9 +70,21 @@ confirm_sensitive = true
 enabled = true
 
 [brain]
-# The AI model (OpenAI) that handles anything the built-in commands do not cover ("open a new chat in Claude").
-# The key lives in secrets.json, not here. Set it in Settings.
 enabled = true
+provider = "ollama"
+# Each local model has a job (any model from `ollama list` works):
+# talk  = live conversation and quick answers; the fastest model feels most natural
+# agent = desktop tasks: reads the screen, clicks, types, opens sites; needs reliable tool use
+# deep  = "Jarvis, think harder ...", and the back-up when the others fail
+talk_model = "qwen3.5:4b"
+agent_model = "gemma4:12b"
+deep_model = "qwen3.8:27b"
+# Context (tokens) Jarvis asks for on every call, whatever the Ollama app's slider says.
+# 16384 fits the 4B and 12B models on a 16 GB card together. Bigger = more VRAM and slower.
+context = 16384
+# How long Ollama keeps a model loaded after its last request.
+keep_alive = "30m"
+timeout_seconds = 90
 
 [memory]
 # Long-term memory, kept only on this computer in memory.db. "remember that ...", "what do you know about ...".

@@ -18,7 +18,9 @@ from rapidfuzz import fuzz
 from .actions import dev
 from .actions.backend import Backend
 from .actions.tools import TOOLS, Ctx, ToolError, _find_window, describe, resolvable, searchable_app
-from .brain import _CONTINUE, BrainError, delegated_task, situation
+from . import websearch
+from .brain import _CONTINUE, BrainError, delegated_task, requested_language, situation
+from .clean import for_speech, is_noise, tidy_transcript
 from .config import LOGS_DIR, Config
 from .events import Bus
 from .nlu.parser import Intent, clean, parse, rescue
@@ -48,6 +50,37 @@ _IN_APP_SEARCH = {"whatsapp": "whatsapp", "slack": "slack", "discord": "discord"
                   "teams": "teams", "spotify": "spotify"}
 _EXPLICIT_WEB = re.compile(r"\b(?:google|web|internet|online|net)\b", re.I)
 _NEEDS_SETTLE = {"type_text", "press_keys", "click_element", "scroll", "read_screen", "web_search"}
+
+# Requests that are clearly about doing something on the computer go straight to the desktop agent;
+# everything else is first a conversation turn with the fast model (which can still hand it over).
+_LEAD = r"^(?:(?:hey|ok(?:ay)?|so|now|please|just|and|also|then|can you|could you|would you|will you|" \
+        r"i want you to|i need you to|go and|go ahead and|kindly)\s+)*"
+_ACTION = re.compile(_LEAD + r"(?:open|close|quit|launch|start|run|click|double click|right click|press|hit|type|"
+                     r"enter|write (?:in|into|on|to)|paste|copy|cut|select|send|reply|forward|email|mail|message|"
+                     r"whatsapp|text|call|play|pause|resume|skip|scroll|go (?:to|back|forward)|navigate|visit|"
+                     r"switch|minimi[sz]e|maximi[sz]e|restore|show me (?:my|the|this)|read (?:my|the|this|that|out)|"
+                     r"check (?:my|the|on|if|whether)|open up|pull up|bring up|log ?in|sign ?in|log ?out|download|"
+                     r"install|uninstall|upload|save|delete|remove|rename|move|create (?:a |an |the )?(?:new )?"
+                     r"(?:file|folder|doc|document|sheet|tab|window|project|chat|email|event|meeting)|"
+                     r"book|order|turn (?:on|off|up|down)|set (?:a|an|the|my)|mute|unmute|volume|take a screenshot|"
+                     r"screenshot|record|join|share|commit|push|pull|refresh|reload|fill|submit|search (?:in|on|inside) )",
+                     re.I)
+_ON_SCREEN = re.compile(r"\b(?:on (?:the|my) screen|this (?:page|window|tab|email|mail|file|folder|document|chat|"
+                        r"video|site|website)|in (?:chrome|edge|firefox|the browser|vs ?code|cursor|outlook|excel|"
+                        r"word|whatsapp|slack|teams|explorer)|admin panel|dashboard)\b", re.I)
+_DEEP = re.compile(r"\b(?:think (?:hard(?:er)?|deep(?:ly|er)?|carefully|it through|properly)|deep(?:ly)? think|"
+                   r"use (?:the |your )?(?:big|bigger|biggest|smart(?:er|est)?|best|deep|large|27 ?b)(?: model| brain)?|"
+                   r"take your time)\b", re.I)
+# Questions about the world as it is now: looked up on the web, answered by the local model.
+_CURRENT = re.compile(r"\b(?:weather|forecast|temperature (?:in|at|outside|today)|rain(?:ing)? (?:today|tomorrow|in)|"
+                      r"news|headlines?|score|scores|who won|match (?:today|result)|stock price|share price|"
+                      r"price of|rate of|exchange rate|petrol price|gold (?:rate|price)|sensex|nifty|bitcoin|"
+                      r"latest (?:on|about|news)|release date|box office|election result)\b", re.I)
+_WEB_ASK = re.compile(_LEAD + r"(?:search (?:the )?(?:internet|web|online|net|google)(?: for| about)?|"
+                      r"(?:look|find) (?:it |that |this )?(?:up )?(?:on(?:line)? |on the (?:internet|web) )(?:for |about )?|"
+                      r"look up|google|search (?:for |about )?)\s*(.*)$", re.I)
+_BROWSER = re.compile(r"\b(?:open|browser|chrome|edge|firefox|tab|show me|in google|on google|on youtube|youtube|"
+                      r"amazon|flipkart|github|maps)\b", re.I)
 
 
 class _Escalate(Exception):
@@ -161,6 +194,24 @@ class Engine:
         if self.speaker is not None:
             self.speaker.stop()
 
+    def set_language(self, language: str) -> None:
+        """Talk in English (Indian English), Hindi or Marathi from now on."""
+        if self.brain is not None:
+            self.brain.language = language
+        self.persona.language = language
+        if self.speaker is not None:
+            self.speaker.language = {"hindi": "hi", "marathi": "mr"}.get(language, "en")
+        log.info("speaking %s from now on", language)
+        self.bus.emit("status", text=f"Speaking {language.title()} from now on.")
+
+    def interrupt(self) -> None:
+        """The owner talked over Jarvis: stop the voice and stop writing a conversational answer.
+        A desktop task that is running carries on; what they say next is added to it."""
+        self._stop_speaking()
+        self._question_pending = False
+        if self.brain is not None and getattr(self.brain, "talking", False):
+            self.brain.cancel_talk()
+
     def _schedule(self, seconds: float, label: str) -> None:
         def ring():
             self.say(f"Reminder: {label}." if label else "Your timer is done.")
@@ -202,7 +253,7 @@ class Engine:
                 or not self.cfg.require_wake_word):
             return                                      # not addressed to Jarvis
         if woke and self.speaker is not None and self.speaker.speaking:
-            self.speaker.stop()                         # interrupted: stop talking at once
+            self.interrupt()                            # interrupted: stop talking at once
         was_listening = self.attentive
         self._stay_attentive()                          # still talking: keep the conversation open
         if not was_listening:
@@ -215,6 +266,10 @@ class Engine:
         if not text or _NOISE.match(text):
             return None
         woke, rest = self.split_wake(text)
+        rest = tidy_transcript(rest) or rest
+        if is_noise(rest) and not woke:
+            self.bus.emit("heard", text=text, accepted=False)
+            return None
         self.bus.emit("heard", text=text, accepted=True)
         if woke and not clean(rest):
             self.say(self.persona.wake())
@@ -250,9 +305,17 @@ class Engine:
             self.bus.emit("heard", text=text, accepted=False)
             return None
 
+        rest = tidy_transcript(rest)                 # "can you can you ple can you please" -> "can you please"
+        if is_noise(rest):
+            if not woke:                             # mumbling, a cough, the TV: not a request
+                self.bus.emit("heard", text=text, accepted=False)
+                log.info("ignored noise: %r", text)
+                return None
+            rest = ""                                # "Jarvis, umm": a bare wake
+
         self.bus.emit("heard", text=text, accepted=True)
         if woke and self.speaker is not None and self.speaker.speaking:
-            self.speaker.stop()             # barge-in
+            self.interrupt()                # barge-in
         if woke and not clean(rest):
             self._stay_attentive()
             self._expecting = True
@@ -285,6 +348,9 @@ class Engine:
 
     def _handle(self, command: str, explicit: bool) -> list[dict]:
         cleaned = clean(command)
+        language = requested_language(command)
+        if language and language != getattr(self.brain, "language", "english"):
+            self.set_language(language)
 
         if self._pending is not None:
             intents, expires = self._pending
@@ -298,6 +364,9 @@ class Engine:
 
         # A task is running: "stop" cancels it; anything else is an extra instruction for it.
         brain = self.brain
+        if _CANCEL.fullmatch(cleaned) and brain is not None and getattr(brain, "talking", False):
+            self.interrupt()
+            return []
         if brain is not None and getattr(brain, "busy", False):
             if _CANCEL.fullmatch(cleaned):
                 brain.cancel()
@@ -329,12 +398,25 @@ class Engine:
 
         # In the middle of an AI conversation one word ("continue", "yes", "the second one") is an answer.
         in_talk = time.monotonic() - self._brain_turn < max(self.cfg.follow_up_seconds, self.cfg.live_seconds)
+        live = self.brain is not None and self.brain.available()
+        deep = bool(_DEEP.search(cleaned))
+
+        # "search the internet for Pune weather", "what's the news on ...": look it up and answer aloud.
+        query = self._web_query(command, intents, leftovers) if live else ""
+        if query:
+            try:
+                return self._web_answer(query, command)
+            except BrainError as e:
+                log.warning("web answer failed (%s); opening the browser instead", e)
+                intents, leftovers = [Intent("web_search", {"query": query, "engine": "google"}, command)], []
 
         # Anything the fixed commands cannot carry out with certainty goes to the AI model.
-        if self.brain is not None and self.brain.available() and (len(cleaned.split()) >= 2 or in_talk) \
+        if live and (len(cleaned.split()) >= 2 or in_talk) \
                 and (delegated_task(command) or not self._certain(intents, leftovers)):
             try:
-                return self._think(command)
+                if self._is_task(command, cleaned):
+                    return self._think(command, deep=deep)
+                return self._converse(command, explicit, deep=deep)
             except BrainError as e:
                 reason = str(e)
                 log.warning("AI model unavailable (%s); using built-in commands. Detail: %s", reason,
@@ -342,7 +424,8 @@ class Engine:
                 self.bus.emit("brain", ok=False, reason=reason, detail=self.brain.last_error)
                 if time.monotonic() - self._brain_note > 60:          # say why, but not on every command
                     self._brain_note = time.monotonic()
-                    self.say({"key-rejected": "My AI key was rejected. Please check it in Settings.",
+                    self.say({"ollama-down": "I cannot reach Ollama. Please open Ollama from the Start menu.",
+                          "key-rejected": "My AI key was rejected. Please check it in Settings.",
                               "rate-limited": "I have reached my thinking limit for the moment. Simple commands still work.",
                               "offline": "I cannot reach my AI model. Check the internet connection.",
                               "busy": "My AI models are not answering right now. Simple commands still work."}.get(
@@ -447,7 +530,138 @@ class Engine:
                 return False                         # no recipe for that app: the model works it out on screen
         return True
 
-    def _think(self, command: str) -> list[dict]:
+    def _is_task(self, command: str, cleaned: str) -> bool:
+        """Should this go straight to the desktop agent rather than the conversation model?"""
+        if self.brain is None or getattr(self.brain, "talker", None) is None:
+            return True                               # no separate conversation model (cloud setups)
+        if delegated_task(command) or _ACTION.search(cleaned) or _ON_SCREEN.search(cleaned):
+            return True
+        paused = getattr(self.brain, "_paused", None)  # a reply to a task that just stopped to ask
+        return bool(paused is not None and self.brain.resumable(cleaned))
+
+    def _web_query(self, command: str, intents: list[Intent], leftovers: list[str]) -> str:
+        """The search to answer aloud, or "" when this is not a web question (or the owner wants the browser)."""
+        cleaned = clean(command)
+        if _BROWSER.search(cleaned) and not re.search(r"\b(?:internet|web|online)\b", cleaned, re.I):
+            return ""
+        if len(intents) == 1 and intents[0].tool == "weather" and not leftovers:
+            place = str(intents[0].args.get("place") or getattr(self.cfg, "city", "") or "").strip()
+            return f"weather in {place}" if place else "weather today"
+        if len(intents) == 1 and intents[0].tool in ("web_search", "lookup") and not leftovers:
+            args = intents[0].args
+            if intents[0].tool == "lookup" or (args.get("engine", "google") == "google" and not args.get("browser")):
+                return str(args.get("query") or args.get("question") or "").strip()
+        m = _WEB_ASK.match(cleaned)
+        if m and m.group(1).strip() and not intents:
+            return m.group(1).strip(" ?.")
+        if not intents and _CURRENT.search(cleaned) and len(cleaned.split()) >= 2 \
+                and not _ACTION.search(cleaned) and not _ON_SCREEN.search(cleaned) \
+                and not re.search(r"\b(?:from|on|in) (?:slack|teams|whatsapp|outlook|gmail|my )", cleaned, re.I):
+            return cleaned.strip(" ?.")
+        return ""
+
+    def _converse(self, command: str, explicit: bool, deep: bool = False) -> list[dict]:
+        """A live conversation turn: the fast local model answers aloud as it writes, or hands the
+        request to the desktop agent, or looks it up on the web."""
+        spoke = threading.Event()
+
+        def speak(sentence: str) -> None:
+            spoke.set()
+            self._voice(sentence)
+
+        def filler() -> None:
+            if not spoke.is_set():
+                spoke.set()
+                self._voice(self.persona.working())
+
+        waiting = threading.Timer(2.0 if not deep else 1.0, filler)
+        waiting.daemon = True
+        waiting.start()
+        try:
+            known = self.memory.context_for(command) if self.memory is not None else ""
+            turn = self.brain.talk(command, speak=speak if self._can_stream() else None, addressed=explicit,
+                                   known=known, situation=situation(self.backend), deep=deep)
+        finally:
+            waiting.cancel()
+        self._expecting = False
+        self._brain_turn = time.monotonic()
+        if turn.act:
+            log.info("conversation handed a task to the agent: %s", turn.act)
+            return self._think(command if len(turn.act) < len(command) // 2 else turn.act, deep=deep)
+        if turn.search:
+            return self._web_answer(turn.search, command)
+        if turn.interrupted:                         # show what it had, say nothing more
+            if turn.text:
+                self.bus.emit("reply", text=turn.text + " ...")
+            return []
+        if turn.silent:
+            self.bus.emit("status", text="(that did not sound meant for me)")
+            return []
+        self.bus.emit("brain", ok=True, model=f"{self.brain.provider} {self.brain.model}")
+        self._deliver(turn.text, turn.spoken)
+        if self.memory is not None and turn.text:
+            try:
+                self.memory.remember(f"Owner: {command} / You: {turn.text}", "conversation")
+            except Exception:
+                log.debug("could not save the conversation", exc_info=True)
+        return [{"tool": "talk", "args": {}, "ok": True, "message": turn.text, "source": "llm"}]
+
+    def _web_answer(self, query: str, question: str) -> list[dict]:
+        """Search the web (no key, no cloud model), then let the local model answer from the results."""
+        self.bus.emit("status", text=f"Searching the web for \u201c{query[:80]}\u201d ...")
+        self._voice(self.persona.looking_up(query))
+        findings = websearch.search(query, home=getattr(self.cfg, "city", "") or "Pune")
+        if findings.empty:
+            self.say("I could not find anything on that just now. Should I open it in the browser?")
+            return []
+        spoke = threading.Event()
+
+        def speak(sentence: str) -> None:
+            spoke.set()
+            self._voice(sentence)
+
+        try:
+            turn = self.brain.answer_from(question, findings, speak=speak if self._can_stream() else None)
+        except BrainError:
+            turn = None
+        text = turn.text if turn is not None else ""
+        if turn is not None and turn.interrupted:
+            return []
+        if not text:                                  # the model is down or said nothing usable: read the top find
+            first = findings.facts[0] if findings.facts else \
+                f"{findings.results[0].title}. {findings.results[0].snippet}"
+            text = for_speech(first)[:400]
+            self.say(text)
+        else:
+            self._deliver(text, turn.spoken)
+        links = findings.links()
+        if links:
+            self.bus.emit("reply", text="Sources: " + "  ".join(f"{t[:60]} ({u})" for t, u in links))
+        self._brain_turn = time.monotonic()
+        return [{"tool": "web_answer", "args": {"query": query}, "ok": True, "message": text, "source": "web"}]
+
+    def _deliver(self, text: str, spoken: list[str]) -> None:
+        """Show the answer, and speak whatever part of it was not already spoken while it was written."""
+        if not text:
+            return
+        self.bus.emit("reply", text=text)
+        rest = self._unspoken(text, spoken)
+        if rest:
+            self._voice(rest)
+
+    @staticmethod
+    def _unspoken(text: str, spoken: list[str]) -> str:
+        if not spoken:
+            return text
+        norm = lambda x: re.sub(r"[^a-z0-9]+", "", x.lower())     # noqa: E731
+        said = norm(" ".join(spoken))
+        sentences = [x for x in re.split(r"(?<=[.!?\u0964])\s+", text.strip()) if x.strip()]
+        rest = [x for x in sentences if norm(x) and norm(x) not in said]
+        if len(rest) == len(sentences):               # the final answer was rewritten after checking: say it all
+            return text
+        return " ".join(rest)
+
+    def _think(self, command: str, deep: bool = False) -> list[dict]:
         """Let the AI model carry the request out, one tool call at a time."""
         results: list[dict] = []
 
@@ -568,7 +782,7 @@ class Engine:
             if search and time.monotonic() - search[2] < 120:
                 known += f"\nMost recent YouTube search: {search[0]}"
             reply = self.brain.run(command, situation(self.backend), execute, look, narrate, known,
-                                   speak=speak if self._can_stream() else None)
+                                   speak=speak if self._can_stream() else None, deep=deep)
         finally:
             waiting.cancel()
             spoke.set()
@@ -582,14 +796,7 @@ class Engine:
         self.bus.emit("brain", ok=True, model=f"{self.brain.provider} {self.brain.model}")
         already = list(getattr(self.brain, "last_spoken", []) or [])
         if reply and already:
-            self.bus.emit("reply", text=reply)
-            rest = reply
-            for sentence in already:                 # say only what was not spoken while it was written
-                rest = rest.replace(sentence, "", 1) if sentence in rest else rest
-            if rest.strip(" .") and rest.strip() != reply.strip():
-                self._voice(rest.strip())
-            elif rest.strip() == reply.strip():      # the checked answer differs from what was streamed
-                self._voice(reply)
+            self._deliver(reply, already)            # say only what was not spoken while it was written
         else:
             self.say(reply or self.persona.ack() or "Done.")
         return results

@@ -8,3 +8,4 @@ build/
 dist/
 state.json
 secrets.json
+backup-before-live-mode/

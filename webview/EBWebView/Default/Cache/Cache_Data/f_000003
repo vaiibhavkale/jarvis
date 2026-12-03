@@ -253,7 +253,10 @@
       </div>
       <div class="group"><h4>Intelligence</h4>
         <div class="row"><div class="l"><b>Think with an AI model</b><small>Handles anything the built-in commands do not cover, like “open a new chat in Claude”, and answers questions. <span id="s-brain-state"></span></small></div><button class="switch" role="switch" id="s-brain"></button></div>
-        <div class="row"><div class="l"><b>OpenAI API key</b><small>Costs a fraction of a cent per command. The words of your command, the names of on-screen buttons and pages it reads are sent to OpenAI; audio never is. Set a monthly spending limit in your OpenAI account.</small></div><input type="text" id="s-okey" autocomplete="off" spellcheck="false" placeholder="Paste a key to replace the saved one" style="-webkit-text-security: disc"></div>
+        <div class="row local-model-row"><div class="l"><b>Conversation model</b><small>Live talk and quick answers. The fastest model feels most natural.</small></div><select id="s-talk-model"></select></div>
+        <div class="row local-model-row"><div class="l"><b>Task model</b><small>Works the screen: opens, clicks, types, reads pages.</small></div><select id="s-agent-model"></select></div>
+        <div class="row local-model-row"><div class="l"><b>Deep thinking model</b><small>Used when you say “think harder”, and as a back-up.</small></div><select id="s-deep-model"></select></div>
+        <div class="row" id="cloud-key-row"><div class="l"><b>OpenAI API key</b><small>Costs a fraction of a cent per command. The words of your command, the names of on-screen buttons and pages it reads are sent to OpenAI; direct voice mode also sends command audio for transcription. Set a monthly spending limit in your OpenAI account.</small></div><input type="text" id="s-okey" autocomplete="off" spellcheck="false" placeholder="Paste a key to replace the saved one" style="-webkit-text-security: disc"></div>
       </div>
       <div class="group"><h4>Behaviour</h4>
         <div class="row"><div class="l"><b>Show the pill when idle</b><small>A small bar above the taskbar. It always appears when Jarvis wakes.</small></div><button class="switch" role="switch" id="s-pill"></button></div>
@@ -456,7 +459,10 @@
     for (const [id, key] of Object.entries(SW)) $(id).setAttribute('aria-checked', String(!!s[key]));
     $('s-llm-state').textContent = info.llm ? 'Connected: ' + info.llm + '.' : 'None found right now.';
     const b = info.brain || {};
-    $('s-brain-state').textContent = b.has_openai ? 'OpenAI key saved.' : 'No OpenAI key yet.';
+    document.querySelectorAll('.local-model-row').forEach(r => r.style.display = b.local ? '' : 'none');
+    $('cloud-key-row').style.display = b.local ? 'none' : '';
+    for (const role of ['talk', 'agent', 'deep']) fillSelect($('s-' + role + '-model'), (b.models || []).map(m => [m, m]), b[role]);
+    $('s-brain-state').textContent = b.local ? 'Runs on this PC with Ollama.' : b.has_openai ? 'OpenAI key saved.' : 'No OpenAI key yet.';
     $('s-okey').placeholder = b.has_openai ? 'Paste a key to replace the saved one' : 'Paste your key here';
     voiceState(info.voice);
   }
@@ -465,6 +471,7 @@
     const out = { name: $('s-name').value.trim() || 'Jarvis', address: $('s-address').value.trim(), input_device: $('s-mic').value, stt_model: $('s-stt').value,
       tts_engine: $('s-voice').value, persona: $('s-persona').value, follow_up_seconds: +$('s-follow').value };
     for (const [id, key] of Object.entries(SW)) out[key] = sw(id);
+    for (const role of ['talk', 'agent', 'deep']) out[role + '_model'] = $('s-' + role + '-model').value;
     out.voice_match = $('s-vm').value; out.openai_key = $('s-okey').value.trim();
     $('save-note').textContent = 'Saving and restarting…'; $('s-save').disabled = true;
     call('save_settings', out);

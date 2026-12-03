@@ -112,7 +112,7 @@ def test_dashboard_with_login_handoff(jarvis, monkeypatch):
     engine, backend, speaker, memory = jarvis
     service = Service()
     monkeypatch.setattr(brain_module, "OPENAI_BASE", service.url)
-    engine.brain = Brain(Config(openai_key="k", persona="plain"))
+    engine.brain = Brain(Config(openai_key="k", persona="plain", local_brain=False))
     memory.remember("My dashboard is at https://dash.medhly.com/billing")
     backend.texts = ["Sign in", "Email", "Password"]
     service.script = [call("open", target="https://dash.medhly.com/billing"), call("read_page"),
@@ -126,7 +126,7 @@ def test_dashboard_with_login_handoff(jarvis, monkeypatch):
     backend.texts = ["Billing", "Latest invoice", "Amount due", "Rs 4,250", "Due 20 Nov"]
     service.script = [call("read_page"), say("The latest amount is 4,250 rupees, due on 20 November.")]
     run(engine, "continue")                                                            # no wake word: still in conversation
-    assert speaker.said[-1] == "The latest amount is 4,250 rupees, due on 20 November."
+    assert " ".join(speaker.said[-2:]).endswith("The latest amount is 4,250 rupees, due on 20 November.")
     resumed = service.requests[3]["body"]["messages"]
     assert any(c["function"]["name"] == "open" and "dash.medhly.com" in c["function"]["arguments"]
                for m in resumed for c in (m.get("tool_calls") or []))                    # it knows where it stopped

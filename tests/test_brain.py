@@ -113,7 +113,7 @@ def jarvis(monkeypatch):
     service = Service()
     monkeypatch.setattr(brain_module, "OPENAI_BASE", service.url)
     monkeypatch.setattr(brain_module, "OPENAI_TIMEOUT", 0.6)
-    cfg = Config(openai_key="openai-key")
+    cfg = Config(local_brain=False, openai_key="openai-key")
     backend, speaker = DryRunBackend(), Speaker()
     backend.windows.append(Window(7, "Claude", "claude"))
     backend.apps.append(type(backend.apps[0])("Claude", "Claude"))
@@ -239,13 +239,14 @@ def test_tool_list_is_well_formed():
 def test_openai_only_with_reasoning_switched_off(monkeypatch):
     service = Service()
     monkeypatch.setattr(brain_module, "OPENAI_BASE", service.url)
-    brain = Brain(Config(openai_key="openai-key"))
+    brain = Brain(Config(local_brain=False, openai_key="openai-key"))
     assert [p.name for p in brain.providers] == ["openai"] and not hasattr(brain_module, "Gemini")
     service.script = [say("Paris, sir.")]
     assert brain.run("capital of France?", "now", lambda n, a: "ok", lambda: "") == "Paris, sir."
     sent = service.requests[0]
     assert sent["body"]["reasoning_effort"] == "none" and sent["body"]["model"] == "gpt-6-luna"
-    assert not Brain(Config()).available()                           # no key, no AI
+    assert Brain(Config()).provider == "ollama"
+    assert not Brain(Config(local_brain=False)).available()                           # no key, no AI
     service.server.shutdown()
 
 
@@ -265,7 +266,7 @@ def test_reasoning_setting_is_negotiated_once(monkeypatch):
                                          io.BytesIO(b'{"error": {"message": "Unsupported value: reasoning_effort"}}'))
         return real(url, body, headers, timeout, on_text)
     monkeypatch.setattr(brain_module, "_http", picky)
-    brain = Brain(Config(openai_key="openai-key"))
+    brain = Brain(Config(local_brain=False, openai_key="openai-key"))
     service.script = [say("One."), say("Two.")]
     assert brain.run("first", "now", lambda n, a: "ok", lambda: "") == "One."
     assert brain.run("second", "now", lambda n, a: "ok", lambda: "") == "Two."
