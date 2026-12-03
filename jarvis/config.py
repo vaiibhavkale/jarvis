@@ -130,6 +130,19 @@ def ensure_data_dir() -> None:
 def migrate() -> None:
     """One-time changes to an existing installation's settings."""
     state = read_state()
+    if not state.get("model_roles") and CONFIG_PATH.exists():
+        # Older settings had one Ollama model for everything: write out the three roles it now uses,
+        # keeping a task model that was chosen by hand.
+        text = CONFIG_PATH.read_text(encoding="utf-8")
+        cfg = load()
+        for key, value in (("talk_model", cfg.talk_model), ("agent_model", cfg.agent_model),
+                           ("deep_model", cfg.deep_model), ("context", cfg.context), ("keep_alive", cfg.keep_alive)):
+            if not re.search(rf"^\s*{key}\s*=", text, re.M):
+                set_value("brain", key, value)
+        if not re.search(r"^\s*city\s*=", text, re.M):
+            set_value("assistant", "city", "Pune")
+        write_state(model_roles=True)
+        state = read_state()
     mine = _secrets()
     if any(k not in _KEYS for k in mine):                    # Gemini is no longer used: drop its key
         SECRETS_PATH.write_text(json.dumps({k: v for k, v in mine.items() if k in _KEYS}, indent=2), encoding="utf-8")

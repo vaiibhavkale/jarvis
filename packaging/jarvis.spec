@@ -13,7 +13,8 @@ datas = [(os.path.join(ROOT, "config.toml"), "."),
 if os.path.exists(os.path.join(ROOT, "secrets.json")):      # personal build: ship the saved API key
     datas.append((os.path.join(ROOT, "secrets.json"), "."))
 binaries = []
-hiddenimports = ["pystray._win32", "clr", "webview.platforms.winforms", "webview.platforms.edgechromium", "PIL._tkinter_finder", "comtypes", "comtypes.client", "comtypes.stream",
+hiddenimports = ["jarvis.ollama", "jarvis.clean", "jarvis.websearch", "jarvis.indian_voice", "jarvis.indian_english",
+                 "jarvis.echo", "xml.etree.ElementTree", "pystray._win32", "clr", "webview.platforms.winforms", "webview.platforms.edgechromium", "PIL._tkinter_finder", "comtypes", "comtypes.client", "comtypes.stream",
                  "winreg", "pyperclip", "pyscreeze", "pymsgbox", "pytweening", "mouseinfo"]
 
 # Packages that ship native libraries or data files PyInstaller cannot see by itself.

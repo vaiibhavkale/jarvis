@@ -81,6 +81,7 @@ class Shell:
         self.scale = 1.0                 # window pixels per CSS pixel, measured when the pill loads
         self.pill_awake = False
         self.pill_text = ""
+        self._pill_heard = ("", 0.0)       # words heard just before the pill woke up, shown once it does
         self.native = None               # the natively drawn pill (Windows); the web pill is the fallback
         self.pill_generation = 0
         self.state = "asleep"
@@ -299,6 +300,11 @@ class Shell:
             self.pill_awake = True
             self.pill_text = ""
             self._pill_place(AWAKE)
+            heard, at = self._pill_heard
+            if heard and time.monotonic() - at < 2.0:      # the words that woke it arrived a moment earlier
+                self.pill_text = heard
+                self._pill_place(pill_size(heard))
+                self._js(self.pill, {"event": "heard", "text": heard.strip("\u201c\u201d"), "accepted": True})
         if awake or not self.pill_awake:
             self._js(self.pill, {"event": "state", "state": state})
         if not awake and self.pill_awake:
@@ -372,6 +378,8 @@ class Shell:
                     elif e.get("accepted"):
                         self.native.set_text("\u201c" + e.get("text", "") + "\u201d", dim=True)
                 elif kind in ("heard", "reply") and self.pill_ready:
+                    if kind == "heard" and e.get("accepted") and not self.pill_awake:
+                        self._pill_heard = ("\u201c" + e.get("text", "") + "\u201d", time.monotonic())
                     if self.pill_awake and (kind == "reply" or e.get("accepted")):
                         shown = e.get("text", "") if kind == "reply" else "\u201c" + e.get("text", "") + "\u201d"
                         if pill_size(shown) != pill_size(self.pill_text):

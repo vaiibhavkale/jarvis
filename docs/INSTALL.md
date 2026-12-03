@@ -1,6 +1,6 @@
 # Jarvis manual
 
-Jarvis is a voice assistant for Windows 10 and 11. You talk; it opens apps and websites, switches windows, types, clicks what you name, opens chats, searches, and reads the screen. Speech is recognised on your own computer; an optional AI model (OpenAI) handles anything the built-in commands do not cover.
+Jarvis is a voice assistant for Windows 10 and 11. You talk; it opens apps and websites, switches windows, types, clicks what you name, opens chats, searches, and reads the screen. Speech is recognised on your own computer, and local AI models (through Ollama) hold the conversation and handle anything the built-in commands do not cover. It speaks Indian English, and Hindi or Marathi when you ask.
 
 - [1. What you need](#1-what-you-need)
 - [2. Install](#2-install)
@@ -18,19 +18,23 @@ Jarvis is a voice assistant for Windows 10 and 11. You talk; it opens apps and w
 |---|---|
 | Windows | 10 or 11, 64-bit |
 | Memory | 8 GB |
-| Disk | 1.5 GB free |
+| Disk | 2.5 GB free for Jarvis, plus about 28 GB for the three local AI models |
 | Microphone | Any; a headset gives the best results |
-| Internet | For the one-time download of the voice components (about 650 MB), and while the AI model is in use |
+| Local AI | [Ollama](https://ollama.com/download) with qwen3.5:4b, gemma4:12b and qwen3.8:27b. Setup checks this and offers to download what is missing. A graphics card with 16 GB is recommended. |
+| Internet | Only to download Ollama models once, and for web searches. Speech models are inside the installer. |
 | WebView2 | Included with Windows 11 and current Windows 10. If the window looks plain, install "Microsoft Edge WebView2 Runtime" from Microsoft. |
 
-No graphics card and no administrator rights are needed.
+No administrator rights are needed. Without Ollama the built-in voice commands still work.
 
 ## 2. Install
 
 1. Double-click **JarvisSetup-x.y.z.exe**.
 2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. This appears because the installer is not code-signed yet.
 3. Choose whether you want a desktop shortcut, then click **Install**.
-4. Leave **Start Jarvis now** ticked and click **Finish**.
+4. Leave **Check Ollama and the local AI models** and **Start Jarvis now** ticked and click **Finish**.
+   A window checks that Ollama is installed and running and that the three models are downloaded, and
+   offers to install or download whatever is missing. Run it again any time from the Start menu:
+   **Jarvis > Set up local AI (Ollama)**.
 
 Jarvis installs for your Windows account only, into `%LOCALAPPDATA%\Programs\Jarvis`.
 
@@ -39,7 +43,7 @@ Jarvis installs for your Windows account only, into `%LOCALAPPDATA%\Programs\Jar
 The first time Jarvis starts it walks you through five short screens.
 
 1. **Meet Jarvis.** What it does and what stays private.
-2. **Getting Jarvis ready.** A one-time download of the voice components (about 650 MB) with a progress bar. Keep the window open. If it fails, click **Try again**.
+2. **Getting Jarvis ready.** The voice components come with the installer, so this screen passes at once.
 3. **Check your microphone.** Pick your microphone and say a few words. The bar should reach the green zone; the screen tells you if the level is too low or too high.
 4. **Say it out loud.** Three lines appear one at a time, for example "Jarvis, what time is it". Say each one. Nothing is actually opened during this test. If your "Jarvis" is heard as another word, it learns that for you. You can press **Skip**.
 5. **You're all set.** Example commands, and a switch to start Jarvis with Windows.
@@ -119,7 +123,7 @@ Open Jarvis and go to **Settings**, or right-click the tray icon and choose **Se
 | Voice | "Indian female" (default) sounds natural but starts a second or two later. "Female", "Neutral male" and "British male" answer instantly. |
 | Manner, It calls you | Jarvis's butler manner or plain facts, and how it addresses you ("sir", your name, or nothing). |
 | Think with an AI model | Lets Jarvis handle open requests ("open a new chat in Claude"), work inside any app, and answer questions. |
-| OpenAI API key | Get one from platform.openai.com. A fraction of a cent per command. Set a monthly spending limit in your OpenAI account. If one OpenAI model is busy, the next takes over at once. |
+| Conversation, task and deep thinking models | Which Ollama model does each job. Defaults: qwen3.5:4b (fastest, for talking), gemma4:12b (desktop tasks), qwen3.8:27b ("think harder"). |
 | Show the pill when idle | Hide the small bar above the taskbar until Jarvis wakes. |
 | Ask before shutting down or restarting | Safety confirmation. |
 | Use a local AI model for open requests | For loosely worded requests. Needs LM Studio, llama.cpp or Ollama running on this PC; without one Jarvis simply uses its built-in commands. |
@@ -157,7 +161,7 @@ Nicknames for sites, apps and folders ("open client work") are added in the sett
 - Audio is processed in memory on your computer. It is not saved and not sent anywhere.
 - Without the AI model, the only internet use is the one-time model download from GitHub.
 - A text log of recognised commands and the actions taken is kept locally in the logs folder. Delete it any time.
-- **If the AI model is switched on** (Settings, Intelligence), requests the built-in commands cannot handle are sent to OpenAI or Google Gemini: the words of the command, the titles of open windows and, when it needs to look, the names of buttons and fields in the active window. Audio and screenshots are never sent. Switch it off to keep everything on the computer. OpenAI is billed per use.
+- **The AI models run on this computer** through Ollama (qwen3.5:4b for conversation, gemma4:12b for desktop tasks, qwen3.8:27b for "think harder"). Nothing you say is sent to a cloud AI. Only web searches go online: the search words go to DuckDuckGo, Bing, Google News, Wikipedia or Open-Meteo, and the local model answers from what comes back.
 - **Your voice print** (192 numbers per phrase that describe how your voice sounds, not a recording) is kept in `voice.json` in Jarvis's data folder and never leaves the computer. Settings, **Forget** deletes it.
 - The API keys are stored in `secrets.json` in Jarvis's data folder. Anyone who has that file, or an installer built from a folder that contains it, can use your keys. Do not share either.
 - Long-term memory is a file on this computer (`memory.db` in Jarvis's data folder). With the AI model on, the facts you asked it to remember and the few past conversations that match a request go along with that request so the model can use them. Say "forget …", or delete the file, to remove them.
@@ -180,3 +184,6 @@ Notes
 - To remove the "Windows protected your PC" warning for other people, sign the installer with a code-signing certificate (`signtool sign /fd SHA256 /a dist\JarvisSetup-x.y.z.exe`).
 - Running from source without building: `run.bat` (console) or `run-background.bat`. Developer switches: `--text`, `--dry-run`, `--mic-test`, `--brain-test`, `--setup`, `--background`, `-v`.
 - A `secrets.json` in the project folder is bundled into the build, so the installed app starts with those keys. Delete it before building an installer for anyone else.
+- The speech models in `models\` (about 870 MB) are put inside the installer, so the installer is about 1 GB. The build downloads any that are missing first.
+- The build asks whether to make a **personal build**. Yes carries over this PC's `voice.json` (your voice print), `memory.db` and `state.json`, so the installed Jarvis knows your voice at once. Never share a personal build. No makes an installer for anyone.
+- The Ollama models are not inside the installer (they are about 28 GB); `setup-ollama.ps1` checks and fetches them at the end of setup.
